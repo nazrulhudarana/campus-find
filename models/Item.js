@@ -95,4 +95,8 @@ const itemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+itemSchema.index({ type: 1, status: 1, createdAt: -1 });
+itemSchema.index({ category: 1, locationName: 1 });
+itemSchema.index({ title: 'text', description: 'text', locationName: 'text', category: 'text' });
+
 module.exports = mongoose.model('Item', itemSchema);

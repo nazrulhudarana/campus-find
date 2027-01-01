@@ -4,6 +4,7 @@ const User = require('../models/User');
 const { evaluateProofAnswers } = require('../services/matchingService');
 const { saveCompressedDataUrl } = require('../services/storageService');
 const { startMeetupReminderJob } = require('../services/meetupReminderService');
+const { createNotification } = require('../services/notificationService');
 const {
   sendMeetupScheduledEmail,
   sendHandoverCongratulationEmail
@@ -121,6 +122,19 @@ const createClaim = async (req, res) => {
     }
 
     const populated = await populateClaimById(claim._id);
+
+    await createNotification({
+      recipient: item.reporter,
+      actor: req.user._id,
+      type: 'claim_created',
+      title: `New Claim Request — ${item.title}`,
+      message: `${req.user.name || 'A student'} submitted proof answers (${score}% match).`,
+      item: item._id,
+      claim: claim._id,
+      link: `/chat.html?claimId=${claim._id}`,
+      dedupeKey: `claim:created:${claim._id}`
+    });
+
     return res.status(201).json({ success: true, claim: populated });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });
@@ -262,6 +276,27 @@ const addClaimMessage = async (req, res) => {
     }
 
     await claim.save();
+
+    const otherParticipant =
+      uid === String(claim.founder) ? claim.claimant : claim.founder;
+    const msgPreview =
+      cleanText ||
+      (imageUrl ? 'Sent a photo' : isExplicitLocation ? 'Shared a location' : 'New message');
+    const latestMsg = claim.messages[claim.messages.length - 1];
+    const itemDoc = await Item.findById(claim.item).select('title').lean();
+
+    await createNotification({
+      recipient: otherParticipant,
+      actor: req.user._id,
+      type: 'claim_message',
+      title: `New Message — ${itemDoc?.title || 'Claim Chat'}`,
+      message: `${req.user.name || 'Participant'}: ${msgPreview}`,
+      item: claim.item,
+      claim: claim._id,
+      link: `/chat.html?claimId=${claim._id}`,
+      dedupeKey: `claim:msg:${claim._id}:${latestMsg?._id || Date.now()}`
+    });
+
     res.json({ success: true, claim });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -313,6 +348,23 @@ const setMeetupSchedule = async (req, res) => {
     await claim.save();
 
     const populated = await populateClaimById(claim._id);
+
+    const meetupPeer =
+      uid === String(claim.founder) ? claim.claimant : claim.founder;
+    await createNotification({
+      recipient: meetupPeer,
+      actor: req.user._id,
+      type: 'meetup_scheduled',
+      title: `Meetup Scheduled — ${populated?.item?.title || 'Claim Item'}`,
+      message: `Meetup set at "${value.cleanAddress}" on ${value.parsedTime.toLocaleString([], {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      })}.`,
+      item: claim.item,
+      claim: claim._id,
+      link: `/chat.html?claimId=${claim._id}`,
+      dedupeKey: `meetup:scheduled:${claim._id}:${value.parsedTime.getTime()}`
+    });
 
     let mailResult = { sent: false, reason: 'SMTP not configured' };
     try {
@@ -397,6 +449,27 @@ const updateClaimStatus = async (req, res) => {
     if (item && value.status === 'approved') {
       item.status = 'verified';
       await item.save();
+    }
+
+    if (value.status === 'approved' || value.status === 'rejected') {
+      const itemTitle = item?.title || 'Reported Item';
+      await createNotification({
+        recipient: claim.claimant,
+        actor: req.user._id,
+        type: value.status === 'approved' ? 'claim_approved' : 'claim_rejected',
+        title:
+          value.status === 'approved'
+            ? `Claim Approved — ${itemTitle}`
+            : `Claim Rejected — ${itemTitle}`,
+        message:
+          value.status === 'approved'
+            ? `Your claim for "${itemTitle}" was approved. Set a meetup schedule to collect your item.`
+            : `Your claim for "${itemTitle}" was rejected: ${value.cleanReason}`,
+        item: claim.item,
+        claim: claim._id,
+        link: `/chat.html?claimId=${claim._id}`,
+        dedupeKey: `claim:${value.status}:${claim._id}`
+      });
     }
 
     res.json({ success: true, claim });
@@ -498,6 +571,18 @@ const completeHandover = async (req, res) => {
         $inc: { heroPoints: 25 }
       });
     }
+
+    await createNotification({
+      recipient: finalizedClaim.claimant?._id || finalizedClaim.claimant,
+      actor: req.user._id,
+      type: 'claim_resolved',
+      title: `Handover Completed — ${finalizedClaim.item?.title || 'Campus Item'}`,
+      message: `Handover for "${finalizedClaim.item?.title || 'your item'}" is complete and verified.`,
+      item: finalizedClaim.item?._id || finalizedClaim.item,
+      claim: finalizedClaim._id,
+      link: `/chat.html?claimId=${finalizedClaim._id}`,
+      dedupeKey: `claim:resolved:${finalizedClaim._id}`
+    });
 
     let mailResult = { sent: false, reason: 'SMTP not configured' };
     try {

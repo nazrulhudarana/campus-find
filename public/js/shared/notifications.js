@@ -1,31 +1,10 @@
 window.CampusFindNotifications = (() => {
   let cachedNotifications = [];
-  let cachedClaims = [];
+  let cachedUnreadCount = 0;
   let activeFilter = 'all';
 
-  const getMe = () => window.CampusFindSession?.getSavedUser() || window.CampusFindAuth?.getSavedUser() || null;
-  const getToken = () => window.CampusFindSession?.getToken() || window.CampusFindAuth?.getToken() || '';
-
-  const getReadStorageKey = () => {
-    const me = getMe();
-    const uid = me?._id || me?.id || 'anon';
-    return `cf_read_notifs_${uid}`;
-  };
-
-  const getReadSet = () => {
-    try {
-      const arr = JSON.parse(localStorage.getItem(getReadStorageKey()) || '[]');
-      return new Set(Array.isArray(arr) ? arr : []);
-    } catch (_) {
-      return new Set();
-    }
-  };
-
-  const saveReadSet = (set) => {
-    try {
-      localStorage.setItem(getReadStorageKey(), JSON.stringify(Array.from(set).slice(-200)));
-    } catch (_) {}
-  };
+  const getToken = () =>
+    window.CampusFindSession?.getToken() || window.CampusFindAuth?.getToken() || '';
 
   const escapeHtml = (str = '') =>
     String(str)
@@ -46,9 +25,35 @@ window.CampusFindNotifications = (() => {
     return `${diffDay}d ago`;
   };
 
+  const getVisualForType = (type) => {
+    switch (type) {
+      case 'match':
+        return { tone: 'blue', icon: 'fa-solid fa-wand-magic-sparkles' };
+      case 'claim_created':
+        return { tone: 'orange', icon: 'fa-solid fa-hand-holding' };
+      case 'claim_approved':
+      case 'claim_resolved':
+      case 'profile_change_approved':
+        return { tone: 'green', icon: 'fa-solid fa-circle-check' };
+      case 'claim_rejected':
+      case 'profile_change_rejected':
+        return { tone: 'red', icon: 'fa-solid fa-circle-xmark' };
+      case 'meetup_scheduled':
+        return { tone: 'blue', icon: 'fa-solid fa-calendar-check' };
+      case 'meetup_reminder':
+        return { tone: 'orange', icon: 'fa-solid fa-clock' };
+      case 'claim_message':
+        return { tone: 'blue', icon: 'fa-regular fa-comments' };
+      default:
+        return { tone: 'blue', icon: 'fa-solid fa-bell' };
+    }
+  };
+
   const syncBadges = (count) => {
     const num = Math.max(0, Number(count) || 0);
+    cachedUnreadCount = num;
     const label = num > 99 ? '99+' : String(num);
+
     const targets = [
       document.getElementById('sideNotifCount'),
       document.getElementById('pcNotifCount'),
@@ -67,161 +72,86 @@ window.CampusFindNotifications = (() => {
     });
   };
 
-  const buildNotifications = (claims = [], items = []) => {
-    const me = getMe();
-    const meId = String(me?._id || me?.id || '');
-    if (!meId) return [];
+  const apiCall = async (url, { method = 'GET' } = {}) => {
+    const token = getToken();
+    if (!token) return { success: false };
 
-    const readSet = getReadSet();
-    const list = [];
-
-    for (const claim of claims) {
-      const claimId = String(claim._id);
-      const itemTitle = claim.item?.title || 'Reported Item';
-      const founderId = String(claim.founder?._id || claim.founder || '');
-      const claimantId = String(claim.claimant?._id || claim.claimant || '');
-      const isFounder = founderId === meId;
-      const isClaimant = claimantId === meId;
-
-      const unreadMsgs = (claim.messages || []).filter(
-        (m) => String(m.sender?._id || m.sender || '') !== meId && m.deliveryStatus !== 'seen'
-      );
-
-      if (unreadMsgs.length > 0) {
-        const latest = unreadMsgs[unreadMsgs.length - 1];
-        const preview =
-          latest.text ||
-          (latest.imageUrl ? 'Sent a photo' : latest.location ? 'Shared a location' : 'New message');
-        list.push({
-          id: `msg:${claimId}:${latest._id || latest.createdAt || unreadMsgs.length}`,
-          kind: 'message',
-          tone: 'blue',
-          icon: 'fa-regular fa-comments',
-          title: `${unreadMsgs.length} Unread Message${unreadMsgs.length === 1 ? '' : 's'} — ${itemTitle}`,
-          body: `${latest.senderName || 'Participant'}: ${preview}`,
-          createdAt: latest.createdAt || claim.updatedAt,
-          unread: true,
-          claimId,
-          claim
-        });
-      }
-
-      if (isFounder && claim.status === 'pending') {
-        const id = `claim-pending:${claimId}`;
-        list.push({
-          id,
-          kind: 'claim_request',
-          tone: 'orange',
-          icon: 'fa-solid fa-hand-holding',
-          title: `New Claim Request — ${itemTitle}`,
-          body: `${claim.claimant?.name || 'A student'} submitted proof answers (${claim.answerMatchScore ?? 0}% match).`,
-          createdAt: claim.createdAt || claim.updatedAt,
-          unread: !readSet.has(id),
-          claimId,
-          claim
-        });
-      }
-
-      if (isClaimant && ['approved', 'rejected', 'resolved'].includes(claim.status)) {
-        const id = `claim-status:${claimId}:${claim.status}`;
-        const tone = claim.status === 'rejected' ? 'red' : 'green';
-        const icon =
-          claim.status === 'rejected'
-            ? 'fa-solid fa-circle-xmark'
-            : 'fa-solid fa-circle-check';
-        const statusTitle =
-          claim.status === 'approved'
-            ? 'Claim Approved'
-            : claim.status === 'resolved'
-            ? 'Handover Completed'
-            : 'Claim Rejected';
-        const statusBody =
-          claim.status === 'approved'
-            ? `Your claim for "${itemTitle}" was approved. Set a meetup time to collect it.`
-            : claim.status === 'resolved'
-            ? `Handover for "${itemTitle}" is complete and archived.`
-            : `Your claim for "${itemTitle}" was rejected${claim.rejectionReason ? `: ${claim.rejectionReason}` : '.'}`;
-
-        list.push({
-          id,
-          kind: 'claim_status',
-          tone,
-          icon,
-          title: `${statusTitle} — ${itemTitle}`,
-          body: statusBody,
-          createdAt: claim.updatedAt || claim.createdAt,
-          unread: !readSet.has(id),
-          claimId,
-          claim
-        });
-      }
+    if (window.CampusFindApi) {
+      return window.CampusFindApi.request(url, { method, auth: true });
     }
-
-    for (const item of items) {
-      const repId = String(item.reporter?._id || item.reporter || '');
-      if (repId !== meId) continue;
-      if (Array.isArray(item.matchedItems) && item.matchedItems.length > 0) {
-        const id = `match:${item._id}:${item.matchedItems.length}`;
-        list.push({
-          id,
-          kind: 'match',
-          tone: 'blue',
-          icon: 'fa-solid fa-wand-magic-sparkles',
-          title: `Potential Match Found — ${item.title || 'Item'}`,
-          body: `${item.matchedItems.length} possible match${item.matchedItems.length === 1 ? '' : 'es'} found near ${item.locationName || 'SEU Campus'}.`,
-          createdAt: item.updatedAt || item.createdAt,
-          unread: !readSet.has(id),
-          href: '/?view=feed'
-        });
-      }
-    }
-
-    list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-    return list;
-  };
-
-  const getUnreadCount = () => cachedNotifications.filter((n) => n.unread).length;
-
-  const markRead = (notifId) => {
-    const readSet = getReadSet();
-    readSet.add(notifId);
-    saveReadSet(readSet);
-    cachedNotifications = cachedNotifications.map((n) =>
-      n.id === notifId && n.kind !== 'message' ? { ...n, unread: false } : n
-    );
-    syncBadges(getUnreadCount());
-  };
-
-  const markAllRead = () => {
-    const readSet = getReadSet();
-    cachedNotifications.forEach((n) => {
-      if (n.kind !== 'message') {
-        readSet.add(n.id);
-      }
+    const res = await fetch(url, {
+      method,
+      headers: { Authorization: `Bearer ${token}` }
     });
-    saveReadSet(readSet);
-    cachedNotifications = cachedNotifications.map((n) =>
-      n.kind !== 'message' ? { ...n, unread: false } : n
-    );
-    syncBadges(getUnreadCount());
+    return res.json();
   };
 
-  const openNotificationTarget = (notif) => {
-    if (!notif) return;
-    if (notif.kind !== 'message') {
-      markRead(notif.id);
+  const markRead = async (notifId) => {
+    if (!notifId) return;
+    const existing = cachedNotifications.find((n) => String(n._id) === String(notifId));
+    if (existing && !existing.isRead) {
+      existing.isRead = true;
+      syncBadges(Math.max(0, cachedUnreadCount - 1));
     }
 
-    if (notif.claim && window.CampusFindClaims?.openReviewModal) {
-      window.CampusFindClaims.openReviewModal(notif.claim);
+    try {
+      const data = await apiCall(`/api/notifications/${encodeURIComponent(notifId)}/read`, {
+        method: 'PATCH'
+      });
+      if (data?.success && typeof data.unreadCount === 'number') {
+        syncBadges(data.unreadCount);
+      }
+    } catch (_) {}
+  };
+
+  const markAllRead = async () => {
+    cachedNotifications = cachedNotifications.map((n) => ({ ...n, isRead: true }));
+    syncBadges(0);
+
+    try {
+      const data = await apiCall('/api/notifications/read-all', { method: 'PATCH' });
+      if (data?.success && typeof data.unreadCount === 'number') {
+        syncBadges(data.unreadCount);
+      }
+    } catch (_) {}
+  };
+
+  const openNotificationTarget = async (notif) => {
+    if (!notif) return;
+    if (!notif.isRead) {
+      await markRead(notif._id);
+    }
+
+    const link = String(notif.link || '').trim();
+    const isDashboardPage = Boolean(document.getElementById('dashboardView'));
+
+    if (isDashboardPage && link.startsWith('/?view=profile')) {
+      window.CampusFindDashboard?.switchViewMode('profile');
       return;
     }
-    if (notif.claimId) {
-      window.location.href = `/chat.html?claimId=${encodeURIComponent(notif.claimId)}`;
+
+    if (isDashboardPage && link.startsWith('/?view=search')) {
+      const parsed = new URL(link, window.location.origin);
+      const q = parsed.searchParams.get('q') || '';
+      window.CampusFindDashboard?.switchViewMode('search', { query: q });
       return;
     }
-    if (notif.href) {
-      window.location.href = notif.href;
+
+    if (isDashboardPage && link.startsWith('/?view=feed')) {
+      window.CampusFindDashboard?.switchViewMode('feed');
+      return;
+    }
+
+    const claimId = notif.claim?._id || notif.claim;
+    if (claimId && window.CampusFindClaims?.openReviewModal && window.innerWidth > 768) {
+      window.CampusFindClaims.openReviewModal({ _id: claimId });
+      return;
+    }
+
+    if (link) {
+      window.location.href = link;
+    } else if (claimId) {
+      window.location.href = `/chat.html?claimId=${encodeURIComponent(claimId)}`;
     }
   };
 
@@ -234,48 +164,53 @@ window.CampusFindNotifications = (() => {
       listEl.innerHTML = `
         <div class="cf-notif-empty-mini">
           <i class="fa-regular fa-bell-slash"></i>
-          <span>You're all caught up! New matches, claims, and messages will appear here.</span>
+          <span>You're all caught up! New matches, claims, meetups, and status updates will appear here.</span>
         </div>
       `;
       return;
     }
 
     listEl.innerHTML = topItems
-      .map(
-        (n) => `
-        <button type="button" class="notif-feed-item cf-notif-preview-btn ${n.unread ? 'is-unread' : ''}" data-notif-id="${escapeHtml(n.id)}">
-          <span class="nf-icon nf-${n.tone === 'red' ? 'orange' : n.tone}"><i class="${n.icon}"></i></span>
-          <div class="nf-body">
-            <strong>${escapeHtml(n.title)}</strong>
-            <span>${escapeHtml(n.body)}</span>
-          </div>
-          <span class="nf-time">${formatTimeAgo(n.createdAt)}</span>
-        </button>
-      `
-      )
+      .map((n) => {
+        const vis = getVisualForType(n.type);
+        const iconTone = vis.tone === 'red' ? 'red' : vis.tone;
+        return `
+          <button type="button" class="notif-feed-item cf-notif-preview-btn ${!n.isRead ? 'is-unread' : ''}" data-notif-id="${escapeHtml(n._id)}">
+            <span class="nf-icon nf-${iconTone}"><i class="${vis.icon}"></i></span>
+            <div class="nf-body">
+              <strong>${escapeHtml(n.title)}</strong>
+              <span>${escapeHtml(n.message)}</span>
+            </div>
+            <span class="nf-time">${formatTimeAgo(n.createdAt)}</span>
+          </button>
+        `;
+      })
       .join('');
 
     listEl.querySelectorAll('.cf-notif-preview-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const target = cachedNotifications.find((n) => n.id === btn.dataset.notifId);
+        const target = cachedNotifications.find((n) => String(n._id) === String(btn.dataset.notifId));
         openNotificationTarget(target);
       });
     });
   };
 
-  const renderNotificationsView = async (containerId = 'cfNotificationsMount') => {
+  const renderNotificationsView = async (containerId = 'cfNotificationsMount', { forceFetch = false } = {}) => {
     const mount = document.getElementById(containerId);
     if (!mount) return;
 
-    if (!cachedNotifications.length && getToken()) {
-      mount.innerHTML = '<div class="cf-notif-shell"><p class="item-meta">Loading notifications...</p></div>';
+    if ((forceFetch || cachedNotifications.length === 0) && getToken()) {
+      mount.innerHTML =
+        '<div class="cf-notif-shell"><p class="item-meta">Loading notifications...</p></div>';
       await refresh();
     }
 
-    const unreadCount = getUnreadCount();
+    const unreadCount = cachedNotifications.filter((n) => !n.isRead).length;
+    syncBadges(unreadCount);
+
     const visible =
       activeFilter === 'unread'
-        ? cachedNotifications.filter((n) => n.unread)
+        ? cachedNotifications.filter((n) => !n.isRead)
         : cachedNotifications;
 
     mount.innerHTML = `
@@ -287,7 +222,7 @@ window.CampusFindNotifications = (() => {
               <h2>Notifications</h2>
               <p>${
                 unreadCount > 0
-                  ? `${unreadCount} unread update${unreadCount === 1 ? '' : 's'} across your claims, messages, and matches`
+                  ? `${unreadCount} unread update${unreadCount === 1 ? '' : 's'} across claims, meetups, matches, and profile reviews`
                   : 'All caught up — no unread updates right now'
               }</p>
             </div>
@@ -324,28 +259,40 @@ window.CampusFindNotifications = (() => {
                   ${
                     activeFilter === 'unread'
                       ? 'No unread notifications right now.'
-                      : 'No notifications yet. Activity on your reported items and claims will show up here.'
+                      : 'No notifications yet. Activity on your items, claims, meetups, and profile requests will appear here.'
                   }
                 </div>
               `
               : visible
-                  .map(
-                    (n) => `
-                  <article class="cf-notif-card ${n.unread ? 'unread' : ''}" data-notif-id="${escapeHtml(n.id)}">
-                    <span class="nf-icon nf-${n.tone === 'red' ? 'red' : n.tone}">
-                      <i class="${n.icon}"></i>
-                    </span>
-                    <div class="cf-notif-card-body">
-                      <div class="cf-notif-card-top">
-                        <strong>${escapeHtml(n.title)}</strong>
-                        <span class="cf-notif-time">${formatTimeAgo(n.createdAt)}</span>
-                      </div>
-                      <p>${escapeHtml(n.body)}</p>
-                    </div>
-                    ${n.unread ? '<span class="cf-notif-dot" aria-label="Unread"></span>' : ''}
-                  </article>
-                `
-                  )
+                  .map((n) => {
+                    const vis = getVisualForType(n.type);
+                    return `
+                      <article class="cf-notif-card ${!n.isRead ? 'unread' : ''}" data-notif-id="${escapeHtml(n._id)}">
+                        <span class="nf-icon nf-${vis.tone}">
+                          <i class="${vis.icon}"></i>
+                        </span>
+                        <div class="cf-notif-card-body">
+                          <div class="cf-notif-card-top">
+                            <strong>${escapeHtml(n.title)}</strong>
+                            <span class="cf-notif-time">${formatTimeAgo(n.createdAt)}</span>
+                          </div>
+                          <p>${escapeHtml(n.message)}</p>
+                        </div>
+                        <div class="cf-notif-card-right">
+                          ${
+                            !n.isRead
+                              ? `<button type="button" class="cf-notif-read-btn" data-mark-read="${escapeHtml(
+                                  n._id
+                                )}" title="Mark as read">
+                                  <i class="fa-solid fa-check"></i>
+                                </button>
+                                <span class="cf-notif-dot" aria-label="Unread"></span>`
+                              : ''
+                          }
+                        </div>
+                      </article>
+                    `;
+                  })
                   .join('')
           }
         </div>
@@ -364,26 +311,49 @@ window.CampusFindNotifications = (() => {
       renderNotificationsView(containerId);
     });
 
-    document.getElementById('cfNotifMarkAllBtn')?.addEventListener('click', () => {
-      markAllRead();
+    document.getElementById('cfNotifMarkAllBtn')?.addEventListener('click', async () => {
+      await markAllRead();
       renderDashboardPreview();
       renderNotificationsView(containerId);
-      window.CfToast?.show('Notifications marked as read', 'success');
+      window.CfToast?.show('All notifications marked as read', 'success');
+    });
+
+    mount.querySelectorAll('[data-mark-read]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await markRead(btn.dataset.markRead);
+        renderDashboardPreview();
+        renderNotificationsView(containerId);
+      });
     });
 
     mount.querySelectorAll('.cf-notif-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        const target = cachedNotifications.find((n) => n.id === card.dataset.notifId);
-        openNotificationTarget(target);
+      card.addEventListener('click', async () => {
+        const target = cachedNotifications.find((n) => String(n._id) === String(card.dataset.notifId));
+        await openNotificationTarget(target);
         renderDashboardPreview();
         renderNotificationsView(containerId);
       });
     });
   };
 
-  const refresh = async ({ items = null, dashboardListId = 'dashboardNotifList' } = {}) => {
-    const token = getToken();
-    if (!token) {
+  const refreshUnreadCount = async () => {
+    if (!getToken()) {
+      syncBadges(0);
+      return 0;
+    }
+    try {
+      const data = await apiCall('/api/notifications/unread-count');
+      if (data?.success && typeof data.unreadCount === 'number') {
+        syncBadges(data.unreadCount);
+        return data.unreadCount;
+      }
+    } catch (_) {}
+    return cachedUnreadCount;
+  };
+
+  const refresh = async ({ dashboardListId = 'dashboardNotifList' } = {}) => {
+    if (!getToken()) {
       cachedNotifications = [];
       syncBadges(0);
       renderDashboardPreview(dashboardListId);
@@ -391,37 +361,26 @@ window.CampusFindNotifications = (() => {
     }
 
     try {
-      const api = window.CampusFindApi;
-      const claimsPromise = api
-        ? api.get('/api/claims/my?markSeen=false', { auth: true })
-        : fetch('/api/claims/my?markSeen=false', {
-            headers: { Authorization: `Bearer ${token}` }
-          }).then((r) => r.json());
-
-      const itemsPromise = Array.isArray(items)
-        ? Promise.resolve({ success: true, items })
-        : api
-        ? api.get('/api/items')
-        : fetch('/api/items').then((r) => r.json());
-
-      const [claimsData, itemsData] = await Promise.all([claimsPromise, itemsPromise]);
-      cachedClaims = claimsData?.success && Array.isArray(claimsData.claims) ? claimsData.claims : [];
-      const resolvedItems = itemsData?.success && Array.isArray(itemsData.items) ? itemsData.items : [];
-
-      cachedNotifications = buildNotifications(cachedClaims, resolvedItems);
-      syncBadges(getUnreadCount());
+      const data = await apiCall('/api/notifications?limit=50');
+      if (data?.success && Array.isArray(data.notifications)) {
+        cachedNotifications = data.notifications;
+        syncBadges(data.unreadCount ?? cachedNotifications.filter((n) => !n.isRead).length);
+      }
       renderDashboardPreview(dashboardListId);
       return cachedNotifications;
     } catch (_) {
-      syncBadges(getUnreadCount());
+      syncBadges(cachedUnreadCount);
       return cachedNotifications;
     }
   };
 
   return {
     refresh,
+    refreshUnreadCount,
     syncBadges,
-    getUnreadCount,
+    markRead,
+    markAllRead,
+    getUnreadCount: () => cachedUnreadCount,
     renderDashboardPreview,
     renderNotificationsView
   };

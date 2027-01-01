@@ -2,7 +2,12 @@ const Item = require('../models/Item');
 const User = require('../models/User');
 const Claim = require('../models/Claim');
 const { findItemMatches } = require('../services/matchingService');
+const { createNotification } = require('../services/notificationService');
 const { validateCreateItemInput } = require('../validators/itemValidator');
+
+const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const CAMPUS_LOCATION_REGEX = /seu|campus|building|textile|cafeteria|library|prayer/i;
 
 const sanitizePublicItem = (rawItem) => {
   if (!rawItem) return rawItem;
@@ -80,6 +85,33 @@ const createItem = async (req, res) => {
         }
         await item.save();
         formattedMatches = result.formattedMatches;
+
+        await createNotification({
+          recipient: item.reporter,
+          type: 'match',
+          title: `Potential Match Found — ${item.title}`,
+          message: `${result.matches.length} potential match${
+            result.matches.length === 1 ? '' : 'es'
+          } found near ${item.locationName}.`,
+          item: item._id,
+          link: `/?view=search&q=${encodeURIComponent(item.title)}`,
+          dedupeKey: `item:match:${item._id}:${result.matches.length}`
+        });
+
+        await Promise.all(
+          result.matches.map((m) =>
+            createNotification({
+              recipient: m.item.reporter,
+              actor: item.reporter,
+              type: 'match',
+              title: `New Matching Report — ${m.item.title}`,
+              message: `"${item.title}" (${item.type.toUpperCase()}) at ${item.locationName} matched your report (${m.score}% score).`,
+              item: m.item._id,
+              link: `/?view=search&q=${encodeURIComponent(item.title)}`,
+              dedupeKey: `item:match-peer:${m.item._id}:${item._id}`
+            })
+          )
+        );
       }
     } catch (_) {}
 
@@ -98,31 +130,52 @@ const createItem = async (req, res) => {
 
 const getItems = async (req, res) => {
   try {
-    const { type, category, q, status } = req.query;
-    const filter = {};
+    const { type, category, q, status, location, campusOnly, sort = 'latest' } = req.query;
+    const andFilters = [];
 
     if (type && ['lost', 'found'].includes(type)) {
-      filter.type = type;
+      andFilters.push({ type });
     }
     if (category && category !== 'all') {
-      filter.category = category;
+      andFilters.push({ category });
     }
     if (status && status !== 'all') {
-      filter.status = status;
+      if (status === 'approved') {
+        andFilters.push({ status: { $in: ['verified', 'returned'] } });
+      } else {
+        andFilters.push({ status });
+      }
+    }
+    if (location && location !== 'all' && String(location).trim()) {
+      const locRegex = new RegExp(escapeRegex(String(location).trim()), 'i');
+      andFilters.push({ locationName: locRegex });
+    }
+    if (String(campusOnly || '').toLowerCase() === 'true') {
+      andFilters.push({ locationName: CAMPUS_LOCATION_REGEX });
     }
     if (q && String(q).trim()) {
-      const regex = new RegExp(String(q).trim(), 'i');
-      filter.$or = [
-        { title: regex },
-        { description: regex },
-        { locationName: regex },
-        { category: regex }
-      ];
+      const regex = new RegExp(escapeRegex(String(q).trim()), 'i');
+      andFilters.push({
+        $or: [
+          { title: regex },
+          { description: regex },
+          { locationName: regex },
+          { category: regex }
+        ]
+      });
     }
+
+    const filter = andFilters.length > 1 ? { $and: andFilters } : andFilters[0] || {};
+    const dbSort =
+      sort === 'oldest'
+        ? { createdAt: 1 }
+        : sort === 'title'
+        ? { title: 1, createdAt: -1 }
+        : { createdAt: -1 };
 
     const rawItems = await Item.find(filter)
       .populate('reporter', 'name studentId department avatarUrl')
-      .sort({ createdAt: -1 })
+      .sort(dbSort)
       .lean();
 
     const itemIds = rawItems.map((it) => it._id);
@@ -155,6 +208,10 @@ const getItems = async (req, res) => {
         displayStatus: hasApprovedClaim ? 'approved' : it.status
       };
     });
+
+    if (sort === 'claims') {
+      items.sort((a, b) => Number(b.claimCount ?? 0) - Number(a.claimCount ?? 0));
+    }
 
     res.json({ success: true, items });
   } catch (error) {

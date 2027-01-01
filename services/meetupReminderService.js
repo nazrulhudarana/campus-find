@@ -1,5 +1,6 @@
 const Claim = require('../models/Claim');
 const { sendMeetupReminderEmail } = require('../utils/handoverMailer');
+const { createNotification } = require('./notificationService');
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const POLL_INTERVAL_MS = 60 * 1000;
@@ -51,6 +52,31 @@ const processDueMeetupReminders = async () => {
       });
 
       await claim.save();
+
+      const itemTitle = claim.item?.title || 'Campus Item';
+      const meetupLabel = claim.meetupPlan.address || 'Campus Spot';
+      const timeLabel = new Date(claim.meetupPlan.meetupTime).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      const tsKey = new Date(claim.meetupPlan.meetupTime).getTime();
+
+      await Promise.all(
+        [claim.founder?._id || claim.founder, claim.claimant?._id || claim.claimant]
+          .filter(Boolean)
+          .map((recipientId) =>
+            createNotification({
+              recipient: recipientId,
+              type: 'meetup_reminder',
+              title: `15-Min Meetup Reminder — ${itemTitle}`,
+              message: `Your handover meetup at "${meetupLabel}" starts at ${timeLabel}.`,
+              item: claim.item?._id || claim.item,
+              claim: claim._id,
+              link: `/chat.html?claimId=${claim._id}`,
+              dedupeKey: `meetup:reminder:${claim._id}:${tsKey}`
+            })
+          )
+      );
     }
   }
 };

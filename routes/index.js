@@ -4,6 +4,7 @@ const itemRoutes = require('./itemRoutes');
 const claimRoutes = require('./claimRoutes');
 const adminRoutes = require('./adminRoutes');
 const profileRoutes = require('./profileRoutes');
+const notificationRoutes = require('./notificationRoutes');
 
 const router = express.Router();
 
@@ -16,5 +17,6 @@ router.use('/items', itemRoutes);
 router.use('/claims', claimRoutes);
 router.use('/admin', adminRoutes);
 router.use('/profile', profileRoutes);
+router.use('/notifications', notificationRoutes);
 
 module.exports = router;

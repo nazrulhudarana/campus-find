@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Item = require('../models/Item');
 const Claim = require('../models/Claim');
 const { saveUploadedAsset } = require('../services/storageService');
+const { createNotification } = require('../services/notificationService');
 const {
   validateChangePasswordInput,
   validateProfileChangeApplicationInput,
@@ -233,6 +234,30 @@ const reviewProfileChangeApplication = async (req, res) => {
     reqItem.reviewedAt = new Date();
 
     await targetUser.save();
+
+    const fieldLabel =
+      reqItem.field === 'dateOfBirth'
+        ? 'Date of Birth'
+        : reqItem.field === 'department'
+        ? 'Department'
+        : 'Full Name';
+    const isApproved = reqItem.status === 'approved';
+    await createNotification({
+      recipient: targetUser._id,
+      actor: req.user._id,
+      type: isApproved ? 'profile_change_approved' : 'profile_change_rejected',
+      title: `${fieldLabel} Change ${isApproved ? 'Approved' : 'Rejected'}`,
+      message: isApproved
+        ? `Your application to update ${fieldLabel} to "${reqItem.requestedValue}" was approved.${
+            reqItem.adminNote ? ` Note: ${reqItem.adminNote}` : ''
+          }`
+        : `Your application to update ${fieldLabel} was rejected.${
+            reqItem.adminNote ? ` Reason: ${reqItem.adminNote}` : ''
+          }`,
+      link: '/?view=profile',
+      dedupeKey: `profile:change:${reqItem._id}:${reqItem.status}`
+    });
+
     const safeUser = await User.findById(targetUser._id).select('-password');
 
     return res.json({

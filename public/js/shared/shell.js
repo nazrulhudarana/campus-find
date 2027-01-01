@@ -23,7 +23,7 @@ window.CampusFindShell = (() => {
   const navItems = [
     { key: 'home', label: 'Dashboard', icon: 'fa-house', href: '/' },
     { key: 'feed', label: 'Community Feed', icon: 'fa-newspaper', href: '/?view=feed' },
-    { key: 'search', label: 'Search Items', icon: 'fa-magnifying-glass', href: '/?view=feed' },
+    { key: 'search', label: 'Search Items', icon: 'fa-magnifying-glass', href: '/?view=search' },
     { key: 'report-lost', label: 'Report Lost', icon: 'fa-circle-exclamation', href: '/report-lost.html' },
     { key: 'report-found', label: 'Report Found', icon: 'fa-circle-check', href: '/report-found.html' },
     { key: 'map', label: 'Campus Map', icon: 'fa-location-dot', href: '/map.html' },
@@ -215,10 +215,22 @@ window.CampusFindShell = (() => {
       document.querySelectorAll('.cf-dropdown.open').forEach((d) => d.classList.remove('open'));
     });
 
+    root.querySelectorAll('.cf-pc-search input').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const q = inp.value.trim();
+          window.location.href = q
+            ? `/?view=search&q=${encodeURIComponent(q)}`
+            : '/?view=search';
+        }
+      });
+    });
+
     document.getElementById('cfDrawerLogout')?.addEventListener('click', logout);
     document.getElementById('cfPcLogout')?.addEventListener('click', logout);
 
-    window.CampusFindNotifications?.refresh();
+    window.CampusFindNotifications?.refreshUnreadCount();
   };
 
   return { mount };
