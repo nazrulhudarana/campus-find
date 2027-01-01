@@ -1,6 +1,6 @@
 const Item = require('../models/Item');
 const User = require('../models/User');
-const ClaimRequest = require('../models/ClaimRequest');
+const Claim = require('../models/Claim');
 
 const getLeaderboard = async (req, res) => {
   try {
@@ -54,9 +54,10 @@ const moderateItem = async (req, res) => {
 
 const getAllClaimsAdmin = async (req, res) => {
   try {
-    const claims = await ClaimRequest.find()
+    const claims = await Claim.find()
       .populate('item', 'title type locationName status')
       .populate('claimant', 'name studentId department')
+      .populate('founder', 'name studentId department')
       .sort({ createdAt: -1 });
 
     res.json({ success: true, claims });

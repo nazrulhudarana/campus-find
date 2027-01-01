@@ -161,7 +161,7 @@ window.CampusFindProfile = (() => {
                   <label>Confirm New Password *</label>
                   <input type="password" id="cfConfirmPass" class="cf-input" required minlength="6" placeholder="Re-enter new password" />
                 </div>
-                <button type="submit" class="cf-btn-primary" style="background:#082B59;">
+                <button type="submit" class="cf-btn-primary cf-btn-navy">
                   <i class="fa-solid fa-shield-halved"></i> Update Password
                 </button>
               </form>
@@ -177,92 +177,98 @@ window.CampusFindProfile = (() => {
             <div class="cf-app-boxes-grid">
               <!-- Box 1: Name Change Application -->
               <form class="cf-app-box cf-single-app-form" data-field="name">
-                <div class="cf-app-box-head">
-                  <i class="fa-solid fa-user-pen"></i>
-                  <strong>Name Change Application</strong>
+                <div class="cf-app-box-fields">
+                  <div class="cf-app-box-head">
+                    <i class="fa-solid fa-user-pen"></i>
+                    <strong>Name Change Application</strong>
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Current Name</label>
+                    <input type="text" class="cf-input" value="${user.name || ''}" disabled />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Change Name (New Name) *</label>
+                    <input type="text" class="cf-input cf-app-new-val" required placeholder="Enter exact name on ID card" />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Student ID Card Photo *</label>
+                    <input type="file" class="cf-input cf-file-input cf-app-id-file" accept="image/*" required />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Reason (Optional)</label>
+                    <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Spelling correction" />
+                  </div>
                 </div>
-                <div class="cf-form-group">
-                  <label>Current Name</label>
-                  <input type="text" class="cf-input" value="${user.name || ''}" disabled />
-                </div>
-                <div class="cf-form-group">
-                  <label>Change Name (New Name) *</label>
-                  <input type="text" class="cf-input cf-app-new-val" required placeholder="Enter exact name on ID card" />
-                </div>
-                <div class="cf-form-group">
-                  <label>Student ID Card Photo *</label>
-                  <input type="file" class="cf-input cf-app-id-file" accept="image/*" required />
-                </div>
-                <div class="cf-form-group">
-                  <label>Reason (Optional)</label>
-                  <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Spelling correction" />
-                </div>
-                <button type="submit" class="cf-btn-primary" style="background:#1261D6;">
+                <button type="submit" class="cf-btn-primary cf-app-submit-btn">
                   <i class="fa-solid fa-paper-plane"></i> Apply for Name Change
                 </button>
               </form>
 
               <!-- Box 2: Date of Birth Change Application -->
               <form class="cf-app-box cf-single-app-form" data-field="dateOfBirth">
-                <div class="cf-app-box-head">
-                  <i class="fa-solid fa-cake-candles"></i>
-                  <strong>Date of Birth Application</strong>
+                <div class="cf-app-box-fields">
+                  <div class="cf-app-box-head">
+                    <i class="fa-solid fa-cake-candles"></i>
+                    <strong>Date of Birth Application</strong>
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Current Date of Birth</label>
+                    <input type="text" class="cf-input" value="${user.dateOfBirth || 'Not set'}" disabled />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Change Date of Birth *</label>
+                    <input type="date" class="cf-input cf-app-new-val" required />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Student ID Card Photo *</label>
+                    <input type="file" class="cf-input cf-file-input cf-app-id-file" accept="image/*" required />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Reason (Optional)</label>
+                    <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Updating DOB per record" />
+                  </div>
                 </div>
-                <div class="cf-form-group">
-                  <label>Current Date of Birth</label>
-                  <input type="text" class="cf-input" value="${user.dateOfBirth || 'Not set'}" disabled />
-                </div>
-                <div class="cf-form-group">
-                  <label>Change Date of Birth *</label>
-                  <input type="date" class="cf-input cf-app-new-val" required />
-                </div>
-                <div class="cf-form-group">
-                  <label>Student ID Card Photo *</label>
-                  <input type="file" class="cf-input cf-app-id-file" accept="image/*" required />
-                </div>
-                <div class="cf-form-group">
-                  <label>Reason (Optional)</label>
-                  <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Updating DOB per record" />
-                </div>
-                <button type="submit" class="cf-btn-primary" style="background:#082B59;">
+                <button type="submit" class="cf-btn-primary cf-app-submit-btn">
                   <i class="fa-solid fa-paper-plane"></i> Apply for DOB Change
                 </button>
               </form>
 
               <!-- Box 3: Department Change Application -->
               <form class="cf-app-box cf-single-app-form" data-field="department">
-                <div class="cf-app-box-head">
-                  <i class="fa-solid fa-building-columns"></i>
-                  <strong>Department Change Application</strong>
+                <div class="cf-app-box-fields">
+                  <div class="cf-app-box-head">
+                    <i class="fa-solid fa-building-columns"></i>
+                    <strong>Department Change Application</strong>
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Current Department</label>
+                    <input type="text" class="cf-input" value="${user.department || 'Not set'}" disabled />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Change Department *</label>
+                    <select class="cf-input cf-app-new-val" required>
+                      <option value="">Select New Department...</option>
+                      <option value="Computer Science & Engineering (CSE)">Computer Science &amp; Engineering (CSE)</option>
+                      <option value="Electrical & Electronic Engineering (EEE)">Electrical &amp; Electronic Engineering (EEE)</option>
+                      <option value="Textile Engineering">Textile Engineering</option>
+                      <option value="Architecture">Architecture</option>
+                      <option value="Pharmacy">Pharmacy</option>
+                      <option value="BBA">BBA</option>
+                      <option value="English">English</option>
+                      <option value="Law & Justice">Law &amp; Justice</option>
+                      <option value="Economics">Economics</option>
+                    </select>
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Student ID Card Photo *</label>
+                    <input type="file" class="cf-input cf-file-input cf-app-id-file" accept="image/*" required />
+                  </div>
+                  <div class="cf-form-group">
+                    <label>Reason (Optional)</label>
+                    <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Department transfer approved" />
+                  </div>
                 </div>
-                <div class="cf-form-group">
-                  <label>Current Department</label>
-                  <input type="text" class="cf-input" value="${user.department || 'Not set'}" disabled />
-                </div>
-                <div class="cf-form-group">
-                  <label>Change Department *</label>
-                  <select class="cf-input cf-app-new-val" required>
-                    <option value="">Select New Department...</option>
-                    <option value="Computer Science & Engineering (CSE)">Computer Science &amp; Engineering (CSE)</option>
-                    <option value="Electrical & Electronic Engineering (EEE)">Electrical &amp; Electronic Engineering (EEE)</option>
-                    <option value="Textile Engineering">Textile Engineering</option>
-                    <option value="Architecture">Architecture</option>
-                    <option value="Pharmacy">Pharmacy</option>
-                    <option value="BBA">BBA</option>
-                    <option value="English">English</option>
-                    <option value="Law & Justice">Law &amp; Justice</option>
-                    <option value="Economics">Economics</option>
-                  </select>
-                </div>
-                <div class="cf-form-group">
-                  <label>Student ID Card Photo *</label>
-                  <input type="file" class="cf-input cf-app-id-file" accept="image/*" required />
-                </div>
-                <div class="cf-form-group">
-                  <label>Reason (Optional)</label>
-                  <input type="text" class="cf-input cf-app-reason" placeholder="e.g. Department transfer approved" />
-                </div>
-                <button type="submit" class="cf-btn-primary" style="background:#FF7900;">
+                <button type="submit" class="cf-btn-primary cf-app-submit-btn">
                   <i class="fa-solid fa-paper-plane"></i> Apply for Department Change
                 </button>
               </form>

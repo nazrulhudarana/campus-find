@@ -29,7 +29,7 @@ window.CampusFindShell = (() => {
     { key: 'map', label: 'Campus Map', icon: 'fa-location-dot', href: '/map.html' },
     { key: 'reports', label: 'My Reports', icon: 'fa-file-lines', href: '/?view=feed' },
     { key: 'claims', label: 'My Claims', icon: 'fa-hand-holding', href: '/claims.html' },
-    { key: 'notifications', label: 'Notifications', icon: 'fa-bell', href: '/#dashboardNotifList', badge: '3' },
+    { key: 'notifications', label: 'Notifications', icon: 'fa-bell', href: '/?view=notifications', hasBadge: true },
     { key: 'profile', label: 'Profile', icon: 'fa-user', href: '/?view=profile' }
   ];
 
@@ -54,7 +54,7 @@ window.CampusFindShell = (() => {
         <button type="button" class="cf-pc-item ${n.key === activeKey ? 'active' : ''}" data-href="${n.href}">
           <i class="fa-solid ${n.icon}"></i>
           <span>${n.label}</span>
-          ${n.badge ? `<span class="badge-count">${n.badge}</span>` : ''}
+          ${n.hasBadge ? '<span class="badge-count cf-notif-badge" style="display:none;"></span>' : ''}
         </button>`
       )
       .join('');
@@ -99,9 +99,9 @@ window.CampusFindShell = (() => {
             <input type="text" placeholder="Search for items, locations..." />
           </div>
           <div class="cf-pc-right">
-            <button type="button" class="cf-pc-bell" aria-label="Notifications">
+            <button type="button" class="cf-pc-bell" data-href="/?view=notifications" aria-label="Notifications">
               <i class="fa-regular fa-bell"></i>
-              <span class="badge-count">3</span>
+              <span class="badge-count cf-notif-badge" style="display:none;"></span>
             </button>
             <div class="cf-menu-wrap">
               <button type="button" class="cf-pc-user-btn" id="cfPcUserBtn">
@@ -129,9 +129,9 @@ window.CampusFindShell = (() => {
               <img src="/uploads/logo.png" alt="CampusFind" class="cf-mob-logo-img" />
             </a>
             <div class="cf-mob-right">
-              <button type="button" class="cf-mob-bell" aria-label="Notifications">
+              <button type="button" class="cf-mob-bell" data-href="/?view=notifications" aria-label="Notifications">
                 <i class="fa-regular fa-bell"></i>
-                <span class="badge-count">3</span>
+                <span class="badge-count cf-notif-badge" style="display:none;"></span>
               </button>
               <div class="cf-menu-wrap">
                 <button type="button" class="cf-mob-avatar-btn" id="cfMobUserBtn" aria-label="Profile menu">
@@ -217,6 +217,8 @@ window.CampusFindShell = (() => {
 
     document.getElementById('cfDrawerLogout')?.addEventListener('click', logout);
     document.getElementById('cfPcLogout')?.addEventListener('click', logout);
+
+    window.CampusFindNotifications?.refresh();
   };
 
   return { mount };

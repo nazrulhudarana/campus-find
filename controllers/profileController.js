@@ -132,11 +132,11 @@ const changeMyPassword = async (req, res) => {
     }
 
     const user = await User.findById(req.user._id).select('+password');
-    if (!user) {
+    if (!user || typeof user.password !== 'string' || !user.password) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const matched = await bcrypt.compare(String(value.currentPassword), user.password || '');
+    const matched = await bcrypt.compare(String(value.currentPassword), user.password);
     if (!matched) {
       return res.status(401).json({
         success: false,

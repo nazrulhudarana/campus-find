@@ -4,6 +4,21 @@ const Claim = require('../models/Claim');
 const { findItemMatches } = require('../services/matchingService');
 const { validateCreateItemInput } = require('../validators/itemValidator');
 
+const sanitizePublicItem = (rawItem) => {
+  if (!rawItem) return rawItem;
+  const obj = typeof rawItem.toObject === 'function' ? rawItem.toObject() : { ...rawItem };
+  delete obj.securityPin;
+  if (Array.isArray(obj.proofQuestions)) {
+    obj.proofQuestions = obj.proofQuestions.map((q) => {
+      if (!q || typeof q !== 'object') return q;
+      const sanitized = { question: q.question };
+      if (q._id) sanitized._id = q._id;
+      return sanitized;
+    });
+  }
+  return obj;
+};
+
 const buildItemClaimStats = (claims = []) => {
   const statsMap = new Map();
   for (const c of claims) {
@@ -106,7 +121,7 @@ const getItems = async (req, res) => {
     }
 
     const rawItems = await Item.find(filter)
-      .populate('reporter', 'name studentId department')
+      .populate('reporter', 'name studentId department avatarUrl')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -121,6 +136,7 @@ const getItems = async (req, res) => {
     const statsMap = buildItemClaimStats(claims);
 
     const items = rawItems.map((it) => {
+      const safeItem = sanitizePublicItem(it);
       const st = statsMap.get(String(it._id)) || {
         claimCount: 0,
         rejectedCount: 0,
@@ -130,7 +146,7 @@ const getItems = async (req, res) => {
       const hasApprovedClaim =
         st.approvedCount > 0 || it.status === 'verified' || it.status === 'returned';
       return {
-        ...it,
+        ...safeItem,
         claimCount: st.claimCount,
         rejectedCount: st.rejectedCount,
         approvedCount: st.approvedCount,
@@ -148,11 +164,14 @@ const getItems = async (req, res) => {
 
 const getItemById = async (req, res) => {
   try {
-    const item = await Item.findById(req.params.id).populate('reporter', 'name studentId department');
+    const item = await Item.findById(req.params.id).populate(
+      'reporter',
+      'name studentId department avatarUrl'
+    );
     if (!item) {
       return res.status(404).json({ success: false, message: 'Item not found' });
     }
-    res.json({ success: true, item });
+    res.json({ success: true, item: sanitizePublicItem(item) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -178,23 +197,46 @@ const getItemQrCode = async (req, res) => {
 const verifySecurityPinAndReturn = async (req, res) => {
   try {
     const { pin } = req.body || {};
+    const cleanPin = String(pin || '').trim();
     const item = await Item.findById(req.params.id);
     if (!item) {
       return res.status(404).json({ success: false, message: 'Item not found' });
     }
 
-    if (!item.securityPin || String(item.securityPin) !== String(pin || '').trim()) {
+    if (item.status === 'returned') {
+      return res.status(400).json({ success: false, message: 'This item has already been returned' });
+    }
+
+    if (!item.dropAtSecurity && item.status !== 'at_security_desk') {
+      return res.status(400).json({
+        success: false,
+        message: 'This item is not registered for Security Desk handover'
+      });
+    }
+
+    if (!item.securityPin || String(item.securityPin) !== cleanPin) {
       return res.status(400).json({ success: false, message: 'Invalid 4-digit security PIN' });
     }
 
-    item.status = 'returned';
-    await item.save();
+    const updatedItem = await Item.findOneAndUpdate(
+      { _id: item._id, status: { $ne: 'returned' }, securityPin: cleanPin },
+      { $set: { status: 'returned' } },
+      { new: true }
+    );
 
-    if (item.reporter) {
-      await User.findByIdAndUpdate(item.reporter, { $inc: { heroPoints: 25 } });
+    if (!updatedItem) {
+      return res.status(409).json({ success: false, message: 'This item has already been returned' });
     }
 
-    res.json({ success: true, message: 'PIN verified and item marked as returned', item });
+    if (updatedItem.reporter) {
+      await User.findByIdAndUpdate(updatedItem.reporter, { $inc: { heroPoints: 25 } });
+    }
+
+    res.json({
+      success: true,
+      message: 'PIN verified and item marked as returned',
+      item: sanitizePublicItem(updatedItem)
+    });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }

@@ -9,10 +9,20 @@ window.CampusFindDashboard = (() => {
   let activeSort = 'latest';
   let activeQuery = '';
   const initialParamView = new URLSearchParams(window.location.search).get('view');
-  let isFeedMode = initialParamView === 'feed';
-  let isProfileMode = initialParamView === 'profile';
+  let activeViewMode = ['feed', 'profile', 'notifications'].includes(initialParamView)
+    ? initialParamView
+    : 'home';
+  let isFeedMode = activeViewMode === 'feed';
+  let isProfileMode = activeViewMode === 'profile';
+  let isNotificationsMode = activeViewMode === 'notifications';
   let dashCampusMap = null;
   let dashMarkersLayer = null;
+
+  const DYNAMIC_VIEW_IDS = new Set([
+    'cfCampusNewsfeedSection',
+    'cfProfileMount',
+    'cfNotificationsMount'
+  ]);
 
   const shortDept = (dept = '') => {
     const match = dept.match(/\(([^)]+)\)/);
@@ -313,61 +323,66 @@ window.CampusFindDashboard = (() => {
     return mount;
   };
 
+  const ensureNotificationsMount = () => {
+    let mount = document.getElementById('cfNotificationsMount');
+    if (mount) return mount;
+
+    const mainContent = document.querySelector('#dashboardView .main-content');
+    if (!mainContent) return null;
+
+    mount = document.createElement('section');
+    mount.id = 'cfNotificationsMount';
+    mount.style.display = 'none';
+    mainContent.appendChild(mount);
+    return mount;
+  };
+
   const setActiveNavHighlight = (mode) => {
+    const trackedTabs = new Set(['home', 'feed', 'profile', 'notifications']);
     document.querySelectorAll('.pc-nav-btn, .drawer-link, .nav-item').forEach((btn) => {
       const t = btn.dataset.tab;
-      if (mode === 'feed') {
-        btn.classList.toggle('active', t === 'feed');
-      } else if (mode === 'profile') {
-        btn.classList.toggle('active', t === 'profile');
-      } else if (t === 'home' || t === 'feed' || t === 'profile') {
-        btn.classList.toggle('active', t === 'home');
+      if (trackedTabs.has(t)) {
+        btn.classList.toggle('active', t === mode);
+      } else {
+        btn.classList.remove('active');
       }
     });
   };
 
   const switchViewMode = (mode) => {
-    isFeedMode = mode === 'feed';
-    isProfileMode = mode === 'profile';
+    const resolvedMode = ['home', 'feed', 'profile', 'notifications'].includes(mode)
+      ? mode
+      : 'home';
+
+    activeViewMode = resolvedMode;
+    isFeedMode = resolvedMode === 'feed';
+    isProfileMode = resolvedMode === 'profile';
+    isNotificationsMode = resolvedMode === 'notifications';
 
     const mainContent = document.querySelector('#dashboardView .main-content');
     const feedSec = ensureNewsfeedSection();
     const profSec = ensureProfileMount();
-    if (!mainContent || !feedSec || !profSec) return;
+    const notifSec = ensureNotificationsMount();
+    if (!mainContent || !feedSec || !profSec || !notifSec) return;
 
-    const children = Array.from(mainContent.children);
+    Array.from(mainContent.children).forEach((child) => {
+      if (DYNAMIC_VIEW_IDS.has(child.id)) return;
+      child.style.display = resolvedMode === 'home' ? '' : 'none';
+    });
+
+    feedSec.style.display = isFeedMode ? 'flex' : 'none';
+    profSec.style.display = isProfileMode ? 'block' : 'none';
+    notifSec.style.display = isNotificationsMode ? 'block' : 'none';
+
+    setActiveNavHighlight(resolvedMode);
 
     if (isFeedMode) {
-      children.forEach((child) => {
-        if (child.id !== 'cfCampusNewsfeedSection') {
-          child.dataset.prevDisplay = child.style.display || '';
-          child.style.display = 'none';
-        }
-      });
-      feedSec.style.display = 'flex';
-      profSec.style.display = 'none';
       renderNewsfeedCards();
-      setActiveNavHighlight('feed');
     } else if (isProfileMode) {
-      children.forEach((child) => {
-        if (child.id !== 'cfProfileMount') {
-          child.dataset.prevDisplay = child.style.display || '';
-          child.style.display = 'none';
-        }
-      });
-      feedSec.style.display = 'none';
-      profSec.style.display = 'block';
-      setActiveNavHighlight('profile');
       window.CampusFindProfile?.renderProfileView('cfProfileMount');
+    } else if (isNotificationsMode) {
+      window.CampusFindNotifications?.renderNotificationsView('cfNotificationsMount');
     } else {
-      children.forEach((child) => {
-        if (child.id !== 'cfCampusNewsfeedSection' && child.id !== 'cfProfileMount') {
-          child.style.display = child.dataset.prevDisplay || '';
-        }
-      });
-      feedSec.style.display = 'none';
-      profSec.style.display = 'none';
-      setActiveNavHighlight('home');
       ensureDashboardMapView();
     }
 
@@ -699,6 +714,7 @@ window.CampusFindDashboard = (() => {
     renderUser(currentUser);
     ensureNewsfeedSection();
     ensureProfileMount();
+    ensureNotificationsMount();
 
     try {
       const statsData = await api.get('/api/admin/stats');
@@ -714,10 +730,21 @@ window.CampusFindDashboard = (() => {
       const itemsData = await api.get('/api/items');
       const items = (itemsData.success && itemsData.items) || [];
       cachedItems = items;
+      window.CampusFindNotifications?.refresh({
+        items: cachedItems,
+        dashboardListId: 'dashboardNotifList'
+      }).then(() => {
+        if (isNotificationsMode) {
+          window.CampusFindNotifications?.renderNotificationsView('cfNotificationsMount');
+        }
+      });
+
       if (isFeedMode) {
         renderNewsfeedCards();
       } else if (isProfileMode) {
         window.CampusFindProfile?.renderProfileView('cfProfileMount');
+      } else if (isNotificationsMode) {
+        window.CampusFindNotifications?.renderNotificationsView('cfNotificationsMount');
       } else {
         ensureDashboardMapView();
       }
@@ -823,10 +850,8 @@ window.CampusFindDashboard = (() => {
   };
 
   document.addEventListener('DOMContentLoaded', () => {
-    if (isFeedMode) {
-      switchViewMode('feed');
-    } else if (isProfileMode) {
-      switchViewMode('profile');
+    if (activeViewMode !== 'home') {
+      switchViewMode(activeViewMode);
     } else {
       setActiveNavHighlight('home');
       ensureDashboardMapView();
@@ -864,6 +889,36 @@ window.CampusFindDashboard = (() => {
         document.getElementById('mobileDrawer')?.classList.remove('open');
         document.getElementById('drawerBackdrop')?.classList.remove('open');
         switchViewMode('profile');
+      });
+    });
+
+    const openNotificationsView = (e) => {
+      e?.preventDefault();
+      document.getElementById('mobileDrawer')?.classList.remove('open');
+      document.getElementById('drawerBackdrop')?.classList.remove('open');
+      switchViewMode('notifications');
+    };
+
+    document.querySelectorAll('[data-tab="notifications"]').forEach((btn) => {
+      btn.addEventListener('click', openNotificationsView);
+    });
+    document.getElementById('pcNotifBtn')?.addEventListener('click', openNotificationsView);
+    document.getElementById('mobNotifBtn')?.addEventListener('click', openNotificationsView);
+    document.getElementById('notifViewAllLink')?.addEventListener('click', openNotificationsView);
+
+    document.querySelectorAll('[data-tab="search"], [data-tab="reports"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        document.getElementById('mobileDrawer')?.classList.remove('open');
+        document.getElementById('drawerBackdrop')?.classList.remove('open');
+        switchViewMode('feed');
+      });
+    });
+
+    document.querySelectorAll('[data-tab="hero"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.CampusFindModals?.openLeaderboardModal();
       });
     });
 

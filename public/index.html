@@ -304,7 +304,7 @@
           <button class="pc-nav-btn" data-tab="claims" type="button"><i class="fa-solid fa-hand-holding"></i> My Claims</button>
           <button class="pc-nav-btn" data-tab="notifications" type="button">
             <i class="fa-regular fa-bell"></i> Notifications
-            <span class="badge-count" id="sideNotifCount">3</span>
+            <span class="badge-count" id="sideNotifCount" style="display:none;"></span>
           </button>
           <button class="pc-nav-btn" data-tab="profile" type="button"><i class="fa-regular fa-user"></i> Profile</button>
         </nav>
@@ -332,7 +332,7 @@
           <div class="pc-topbar-right">
             <button class="pc-notif-btn" id="pcNotifBtn" type="button" aria-label="Notifications">
               <i class="fa-regular fa-bell"></i>
-              <span class="badge-count" id="pcNotifCount">3</span>
+              <span class="badge-count" id="pcNotifCount" style="display:none;"></span>
             </button>
 
             <div class="user-menu-wrap">
@@ -380,7 +380,7 @@
             <div class="mobile-top-right">
               <button class="notif-btn" id="mobNotifBtn" type="button" aria-label="Notifications">
                 <i class="fa-regular fa-bell"></i>
-                <span class="badge-count" id="mobNotifCount">3</span>
+                <span class="badge-count" id="mobNotifCount" style="display:none;"></span>
               </button>
 
               <div class="user-menu-wrap">
@@ -531,29 +531,9 @@
                 <a href="#notifications" class="link-action" id="notifViewAllLink">View All &rarr;</a>
               </div>
               <div class="notif-feed-list" id="dashboardNotifList">
-                <div class="notif-feed-item">
-                  <span class="nf-icon nf-blue"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-                  <div class="nf-body">
-                    <strong>Match Found</strong>
-                    <span>Potential match detected for your reported item.</span>
-                  </div>
-                  <span class="nf-time">Just now</span>
-                </div>
-                <div class="notif-feed-item">
-                  <span class="nf-icon nf-orange"><i class="fa-solid fa-hand-holding"></i></span>
-                  <div class="nf-body">
-                    <strong>Claim Request</strong>
-                    <span>Check pending claim verification status.</span>
-                  </div>
-                  <span class="nf-time">10m ago</span>
-                </div>
-                <div class="notif-feed-item">
-                  <span class="nf-icon nf-green"><i class="fa-solid fa-circle-check"></i></span>
-                  <div class="nf-body">
-                    <strong>Resolved</strong>
-                    <span>Security Desk PIN handover updates appear here.</span>
-                  </div>
-                  <span class="nf-time">1h ago</span>
+                <div class="cf-notif-empty-mini">
+                  <i class="fa-regular fa-bell"></i>
+                  <span>Loading your recent notifications...</span>
                 </div>
               </div>
             </section>
@@ -621,6 +601,7 @@
   <script src="/js/shared/auth.js"></script>
   <script src="/js/shared/api.js"></script>
   <script src="/js/shared/toast.js"></script>
+  <script src="/js/shared/notifications.js"></script>
   <script src="/js/shared/campus-map.js"></script>
   <script src="/js/shared/nav.js"></script>
   <script src="/js/shared/profile.js"></script>

@@ -138,7 +138,9 @@ const getMyClaims = async (req, res) => {
       .populate('founder', 'name studentId department email phone')
       .sort({ updatedAt: -1 });
 
-    await markMessagesDeliveredAndSeen(claims, uid);
+    if (req.query.markSeen !== 'false') {
+      await markMessagesDeliveredAndSeen(claims, uid);
+    }
 
     res.json({ success: true, claims });
   } catch (error) {
@@ -417,6 +419,20 @@ const completeHandover = async (req, res) => {
         .json({ success: false, message: 'Only the founder can finalize handover proof' });
     }
 
+    if (claim.status === 'resolved' || claim.chatLocked) {
+      return res.status(400).json({
+        success: false,
+        message: 'This handover has already been completed.'
+      });
+    }
+
+    if (claim.status !== 'approved') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only an approved claim can be finalized for handover.'
+      });
+    }
+
     const { error, value } = validateHandoverInput(req.body || {});
     if (error) {
       return res.status(400).json({ success: false, message: error });
@@ -425,7 +441,7 @@ const completeHandover = async (req, res) => {
     const photoUrl = saveCompressedDataUrl(value.compressedPhoto);
     const completedAt = new Date();
 
-    claim.handoverProof = {
+    const handoverProof = {
       photoUrl,
       capturedViaCamera: true,
       confirmedRealPerson: true,
@@ -434,10 +450,8 @@ const completeHandover = async (req, res) => {
       notes: value.notes,
       completedAt
     };
-    claim.status = 'resolved';
-    claim.chatLocked = true;
 
-    claim.messages.push({
+    const handoverMessage = {
       sender: req.user._id,
       senderName: 'Handover Completed',
       messageType: 'system',
@@ -445,31 +459,59 @@ const completeHandover = async (req, res) => {
       deliveryStatus: 'seen',
       deliveredAt: completedAt,
       seenAt: completedAt
-    });
+    };
 
-    await claim.save();
+    const finalizedClaim = await Claim.findOneAndUpdate(
+      { _id: claim._id, status: 'approved', chatLocked: { $ne: true } },
+      {
+        $set: {
+          handoverProof,
+          status: 'resolved',
+          chatLocked: true
+        },
+        $push: { messages: handoverMessage }
+      },
+      { new: true }
+    )
+      .populate('item', 'title type locationName photos status')
+      .populate('claimant', 'name studentId department email phone')
+      .populate('founder', 'name studentId department email phone');
 
-    const item = await Item.findById(claim.item?._id || claim.item);
-    if (item) {
-      item.status = 'returned';
-      await item.save();
+    if (!finalizedClaim) {
+      return res.status(409).json({
+        success: false,
+        message: 'This handover has already been completed.'
+      });
     }
 
-    await User.findByIdAndUpdate(claim.founder?._id || claim.founder, { $inc: { heroPoints: 25 } });
+    const itemId = finalizedClaim.item?._id || finalizedClaim.item;
+    const updatedItem = itemId
+      ? await Item.findOneAndUpdate(
+          { _id: itemId, status: { $ne: 'returned' } },
+          { $set: { status: 'returned' } },
+          { new: true }
+        )
+      : null;
+
+    if (updatedItem) {
+      await User.findByIdAndUpdate(finalizedClaim.founder?._id || finalizedClaim.founder, {
+        $inc: { heroPoints: 25 }
+      });
+    }
 
     let mailResult = { sent: false, reason: 'SMTP not configured' };
     try {
       mailResult = await sendHandoverCongratulationEmail({
-        claim,
-        item: claim.item,
-        founder: claim.founder,
-        claimant: claim.claimant
+        claim: finalizedClaim,
+        item: finalizedClaim.item,
+        founder: finalizedClaim.founder,
+        claimant: finalizedClaim.claimant
       });
     } catch (mailErr) {
       mailResult = { sent: false, reason: mailErr.message };
     }
 
-    res.json({ success: true, claim, mailResult });
+    res.json({ success: true, claim: finalizedClaim, mailResult });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
