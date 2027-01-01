@@ -1,13 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
+const appConfig = require('../config/appConfig');
 
-const uploadDir = path.join(__dirname, '..', 'uploads');
+const uploadDir = appConfig.paths.uploads;
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-const storage = multer.diskStorage({
+const itemDiskStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, uploadDir);
   },
@@ -18,7 +19,7 @@ const storage = multer.diskStorage({
   }
 });
 
-const fileFilter = (_req, file, cb) => {
+const imageFileFilter = (_req, file, cb) => {
   if (file.mimetype && file.mimetype.startsWith('image/')) {
     cb(null, true);
   } else {
@@ -27,9 +28,17 @@ const fileFilter = (_req, file, cb) => {
 };
 
 const uploadItemPhotos = multer({
-  storage,
-  fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }
+  storage: itemDiskStorage,
+  fileFilter: imageFileFilter,
+  limits: { fileSize: appConfig.maxUploadBytes }
 });
 
-module.exports = { uploadItemPhotos };
+const uploadProfileAsset = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: appConfig.maxUploadBytes }
+});
+
+module.exports = {
+  uploadItemPhotos,
+  uploadProfileAsset
+};

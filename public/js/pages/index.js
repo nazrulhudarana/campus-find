@@ -1,11 +1,18 @@
 window.CampusFindDashboard = (() => {
+  const mapHelper = window.CampusFindMap;
+  const api = window.CampusFindApi;
+
   let cachedItems = [];
   let activeFeedTab = 'all';
   let activeCategory = 'all';
   let activeLocation = 'all';
   let activeSort = 'latest';
   let activeQuery = '';
-  let isFeedMode = new URLSearchParams(window.location.search).get('view') === 'feed';
+  const initialParamView = new URLSearchParams(window.location.search).get('view');
+  let isFeedMode = initialParamView === 'feed';
+  let isProfileMode = initialParamView === 'profile';
+  let dashCampusMap = null;
+  let dashMarkersLayer = null;
 
   const shortDept = (dept = '') => {
     const match = dept.match(/\(([^)]+)\)/);
@@ -27,9 +34,11 @@ window.CampusFindDashboard = (() => {
   const renderUser = (user) => {
     if (!user) return;
     const deptShort = shortDept(user.department);
-    const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-      user.name || 'Student'
-    )}&background=1261D6&color=ffffff&size=128`;
+    const avatarUrl =
+      user.avatarUrl ||
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(
+        user.name || 'Student'
+      )}&background=1261D6&color=ffffff&size=128`;
 
     ['pcTopAvatar', 'mobTopAvatar', 'dashProfileAvatar'].forEach((id) => {
       const img = document.getElementById(id);
@@ -49,12 +58,269 @@ window.CampusFindDashboard = (() => {
     if (pcSubEl) pcSubEl.textContent = user.role === 'admin' ? 'Admin' : 'Student';
   };
 
+  const ensureMapDetailModal = () => {
+    let modal = document.getElementById('cfMapItemDetailModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'cfMapItemDetailModal';
+    modal.className = 'cf-modal-backdrop';
+    modal.innerHTML = `
+      <div class="cf-modal-card" style="max-width:520px;">
+        <div class="cf-modal-head">
+          <h3 id="cfDetailModalTitle">Item Details</h3>
+          <button type="button" class="cf-modal-close" id="cfDetailModalClose" aria-label="Close">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="cf-modal-body" id="cfDetailModalBody"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('open');
+    });
+    document.getElementById('cfDetailModalClose')?.addEventListener('click', () => {
+      modal.classList.remove('open');
+    });
+
+    return modal;
+  };
+
+  const openItemDetailModal = (item) => {
+    if (!item) return;
+    const modal = ensureMapDetailModal();
+    const titleEl = document.getElementById('cfDetailModalTitle');
+    const bodyEl = document.getElementById('cfDetailModalBody');
+    if (!modal || !titleEl || !bodyEl) return;
+
+    const isFound = item.type === 'found';
+    const reporterName =
+      (item?.reporter && typeof item.reporter === 'object' && item.reporter.name) || 'SEU Student';
+    const reporterPic = mapHelper.resolveReporterAvatar(item, window.CampusFindAuth?.getSavedUser());
+    const photoSrc = Array.isArray(item.photos) && item.photos.length > 0 ? item.photos[0] : '';
+
+    titleEl.textContent = item.title || 'Campus Item';
+
+    bodyEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          ${mapHelper.renderAvatarBadgeHtml(reporterName, reporterPic, 'lg', isFound ? '#16a34a' : '#FF7900')}
+          <div>
+            <strong style="display:block;font-size:13.5px;color:#082B59;">${reporterName}</strong>
+            <small style="color:#64748b;font-size:11.5px;">${
+              item.locationName || 'Main Building'
+            } • ${formatRelativeTime(item.eventDate || item.createdAt)}</small>
+          </div>
+        </div>
+        <span class="cf-type-badge ${isFound ? 'found' : 'lost'}">
+          ${isFound ? 'FOUND' : 'LOST'}
+        </span>
+      </div>
+
+      ${
+        photoSrc
+          ? `<img src="${photoSrc}" alt="${item.title}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;border:1px solid #e2e8f0;" />`
+          : ''
+      }
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;font-size:13px;color:#1e293b;line-height:1.5;">
+        ${item.description || 'No additional description provided.'}
+      </div>
+
+      <button type="button" class="cf-btn-primary" id="cfDetailActionBtn" style="background:${
+        isFound ? '#1261D6' : '#FF7900'
+      };">
+        <i class="fa-solid ${isFound ? 'fa-hand' : 'fa-box-open'}"></i>
+        ${isFound ? 'Claim This Item' : 'I Found This Item (Report Found)'}
+      </button>
+    `;
+
+    document.getElementById('cfDetailActionBtn')?.addEventListener('click', () => {
+      modal.classList.remove('open');
+      if (!isFound) {
+        const targetUrl = `/report-found.html?lostTitle=${encodeURIComponent(item.title || '')}`;
+        window.location.assign(targetUrl);
+        return;
+      }
+      if (window.CampusFindClaims?.openClaimModal) {
+        window.CampusFindClaims.openClaimModal(item, () => {
+          const u = window.CampusFindAuth?.getSavedUser();
+          loadRealData(u);
+        });
+      } else if (window.CampusFindModals?.openClaimModal) {
+        window.CampusFindModals.openClaimModal(item);
+      } else {
+        window.location.assign(`/claims.html?itemId=${encodeURIComponent(item._id || '')}`);
+      }
+    });
+
+    modal.classList.add('open');
+  };
+
+  const plotItemMarkersOnDashboardMap = () => {
+    if (!dashCampusMap || !dashMarkersLayer || !window.L) return;
+    dashMarkersLayer.clearLayers();
+
+    mapHelper.addCampusSpotMarkers(dashMarkersLayer);
+
+    cachedItems.forEach((item) => {
+      const lat = Number(item?.coordinates?.lat);
+      const lng = Number(item?.coordinates?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      const isFound = item.type === 'found';
+      const reporterName =
+        (item?.reporter && typeof item.reporter === 'object' && item.reporter.name) || 'SEU Student';
+      const reporterPic = mapHelper.resolveReporterAvatar(item, window.CampusFindAuth?.getSavedUser());
+      const ringColor = isFound ? '#16a34a' : '#FF7900';
+
+      const avatarIcon = window.L.divIcon({
+        className: 'cf-map-profile-divicon',
+        html: mapHelper.renderAvatarBadgeHtml(reporterName, reporterPic, 'map-pin', ringColor),
+        iconSize: [38, 38],
+        iconAnchor: [19, 19]
+      });
+
+      const marker = window.L.marker([lat, lng], { icon: avatarIcon });
+
+      marker.bindPopup(
+        `<div class="cf-map-popup-card cf-clickable-popup" data-item-id="${item._id}">
+          ${mapHelper.renderAvatarBadgeHtml(reporterName, reporterPic, 'lg', ringColor)}
+          <div class="cf-map-popup-body">
+            <strong>${isFound ? 'FOUND' : 'LOST'}: ${item.title || 'Item'}</strong>
+            <small>Posted by ${reporterName}</small>
+          </div>
+        </div>`,
+        { className: 'cf-clean-popup' }
+      );
+
+      marker.bindTooltip(`${isFound ? 'FOUND' : 'LOST'}: ${item.title || 'Item'}`);
+
+      marker.on('click', () => {
+        marker.openPopup();
+      });
+
+      marker.addTo(dashMarkersLayer);
+    });
+  };
+
+  const ensureDashboardMapView = () => {
+    const mapEl = document.getElementById('campusMapPreview');
+    if (!mapEl) return;
+
+    if (!mapEl.dataset.cfMapEnhanced) {
+      mapEl.dataset.cfMapEnhanced = '1';
+      mapEl.classList.add('cf-dash-map-host');
+
+      const headerBar = document.createElement('div');
+      headerBar.className = 'cf-dash-map-meta';
+      headerBar.innerHTML = `
+        <div>
+          <strong><i class="fa-solid fa-university"></i> Southeast University Campus Map</strong>
+          <span>Main Building, Textile Old Building, Cafeteria, Central Library, Male Prayer Room &amp; Pharmacy Library</span>
+        </div>
+        <button type="button" id="cfCenterSeuBtn" class="cf-mini-tool-btn">
+          <i class="fa-solid fa-crosshairs"></i> Reset View
+        </button>
+      `;
+
+      const chipsBar = document.createElement('div');
+      chipsBar.className = 'cf-dash-spot-chips';
+      chipsBar.innerHTML = mapHelper.SEU_SPOTS.map(
+        (s, idx) => `
+          <button type="button" class="cf-dash-spot-chip ${idx === 0 ? 'active' : ''}" data-lat="${s.lat}" data-lng="${s.lng}">
+            <i class="fa-solid fa-location-dot"></i> ${s.name}
+          </button>
+        `
+      ).join('');
+
+      const canvasDiv = document.createElement('div');
+      canvasDiv.id = 'cfSeuLeafletCanvas';
+      canvasDiv.className = 'cf-dash-leaflet-canvas';
+
+      mapEl.innerHTML = '';
+      mapEl.appendChild(headerBar);
+      mapEl.appendChild(chipsBar);
+      mapEl.appendChild(canvasDiv);
+
+      document.getElementById('cfCenterSeuBtn')?.addEventListener('click', () => {
+        dashCampusMap?.setView(mapHelper.MAIN_BUILDING_COORDS, 17);
+      });
+
+      chipsBar.querySelectorAll('.cf-dash-spot-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          chipsBar
+            .querySelectorAll('.cf-dash-spot-chip')
+            .forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const lat = Number(btn.dataset.lat);
+          const lng = Number(btn.dataset.lng);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            dashCampusMap?.setView([lat, lng], 18);
+          }
+        });
+      });
+    }
+
+    const canvasTarget = document.getElementById('cfSeuLeafletCanvas');
+    if (window.L && canvasTarget && !dashCampusMap) {
+      try {
+        dashCampusMap = mapHelper.createLeafletMap(canvasTarget, {
+          center: mapHelper.MAIN_BUILDING_COORDS,
+          zoom: 17,
+          zoomControl: true
+        });
+        dashMarkersLayer = window.L.layerGroup().addTo(dashCampusMap);
+
+        dashCampusMap.on('popupopen', (e) => {
+          const popupEl = e.popup?.getElement();
+          const clickableCard = popupEl?.querySelector('.cf-clickable-popup');
+          if (!clickableCard) return;
+          const itemId = clickableCard.getAttribute('data-item-id');
+          const targetItem = cachedItems.find((it) => String(it._id) === String(itemId));
+          if (!targetItem) return;
+          clickableCard.onclick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            dashCampusMap.closePopup();
+            openItemDetailModal(targetItem);
+          };
+        });
+      } catch (_) {}
+    }
+
+    plotItemMarkersOnDashboardMap();
+    setTimeout(() => {
+      try {
+        dashCampusMap?.invalidateSize();
+      } catch (_) {}
+    }, 120);
+  };
+
+  const ensureProfileMount = () => {
+    let mount = document.getElementById('cfProfileMount');
+    if (mount) return mount;
+
+    const mainContent = document.querySelector('#dashboardView .main-content');
+    if (!mainContent) return null;
+
+    mount = document.createElement('section');
+    mount.id = 'cfProfileMount';
+    mount.style.display = 'none';
+    mainContent.appendChild(mount);
+    return mount;
+  };
+
   const setActiveNavHighlight = (mode) => {
     document.querySelectorAll('.pc-nav-btn, .drawer-link, .nav-item').forEach((btn) => {
       const t = btn.dataset.tab;
       if (mode === 'feed') {
         btn.classList.toggle('active', t === 'feed');
-      } else if (t === 'home' || t === 'feed') {
+      } else if (mode === 'profile') {
+        btn.classList.toggle('active', t === 'profile');
+      } else if (t === 'home' || t === 'feed' || t === 'profile') {
         btn.classList.toggle('active', t === 'home');
       }
     });
@@ -62,11 +328,15 @@ window.CampusFindDashboard = (() => {
 
   const switchViewMode = (mode) => {
     isFeedMode = mode === 'feed';
+    isProfileMode = mode === 'profile';
+
     const mainContent = document.querySelector('#dashboardView .main-content');
     const feedSec = ensureNewsfeedSection();
-    if (!mainContent || !feedSec) return;
+    const profSec = ensureProfileMount();
+    if (!mainContent || !feedSec || !profSec) return;
 
     const children = Array.from(mainContent.children);
+
     if (isFeedMode) {
       children.forEach((child) => {
         if (child.id !== 'cfCampusNewsfeedSection') {
@@ -75,16 +345,30 @@ window.CampusFindDashboard = (() => {
         }
       });
       feedSec.style.display = 'flex';
+      profSec.style.display = 'none';
       renderNewsfeedCards();
       setActiveNavHighlight('feed');
+    } else if (isProfileMode) {
+      children.forEach((child) => {
+        if (child.id !== 'cfProfileMount') {
+          child.dataset.prevDisplay = child.style.display || '';
+          child.style.display = 'none';
+        }
+      });
+      feedSec.style.display = 'none';
+      profSec.style.display = 'block';
+      setActiveNavHighlight('profile');
+      window.CampusFindProfile?.renderProfileView('cfProfileMount');
     } else {
       children.forEach((child) => {
-        if (child.id !== 'cfCampusNewsfeedSection') {
+        if (child.id !== 'cfCampusNewsfeedSection' && child.id !== 'cfProfileMount') {
           child.style.display = child.dataset.prevDisplay || '';
         }
       });
       feedSec.style.display = 'none';
+      profSec.style.display = 'none';
       setActiveNavHighlight('home');
+      ensureDashboardMapView();
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -137,35 +421,40 @@ window.CampusFindDashboard = (() => {
         <div class="cf-feed-hero-inner">
           <div class="cf-feed-hero-icon"><i class="fa-solid fa-users"></i></div>
           <div>
-            <h2>Campus Community <span>Feed</span></h2>
+            <h2>Community <span>Feed</span></h2>
             <p>Browse lost and found items shared by our SEU community</p>
           </div>
         </div>
       </div>
 
-      <div class="cf-feed-controls">
-        <div class="cf-pill-bar" id="cfFeedPillBar">
-          <button type="button" class="cf-pill-btn active" data-feed="all">
-            <i class="fa-solid fa-border-all"></i> <span>All Posts</span>
-          </button>
-          <button type="button" class="cf-pill-btn" data-feed="lost">
-            <i class="fa-solid fa-circle-exclamation"></i> <span>Lost Items</span>
-          </button>
-          <button type="button" class="cf-pill-btn" data-feed="found">
-            <i class="fa-solid fa-circle-check"></i> <span>Found Items</span>
-          </button>
-          <button type="button" class="cf-pill-btn" data-feed="campus">
-            <i class="fa-solid fa-location-dot"></i> <span>My Campus</span>
-          </button>
-        </div>
-
-        <div class="cf-feed-search-wrap">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="text" id="cfFeedSearchInput" placeholder="Search posts..." />
-        </div>
+      <div class="cf-pill-bar" id="cfFeedPillBar">
+        <button type="button" class="cf-pill-btn active" data-feed="all">
+          <i class="fa-solid fa-border-all"></i> <span>All Posts</span>
+        </button>
+        <button type="button" class="cf-pill-btn" data-feed="lost">
+          <i class="fa-solid fa-circle-exclamation"></i> <span>Lost</span>
+        </button>
+        <button type="button" class="cf-pill-btn" data-feed="found">
+          <i class="fa-solid fa-circle-check"></i> <span>Found</span>
+        </button>
+        <button type="button" class="cf-pill-btn" data-feed="campus">
+          <i class="fa-solid fa-location-dot"></i> <span>My Campus</span>
+        </button>
       </div>
 
-      <div class="cf-feed-subbar">
+      <div class="cf-feed-search-row">
+        <div class="cf-feed-search-wrap">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="cfFeedSearchInput" placeholder="Search items..." />
+        </div>
+        <button type="button" class="cf-filter-toggle-btn" id="cfFilterToggleBtn" aria-expanded="false">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Filter</span>
+          <i class="fa-solid fa-chevron-down" id="cfFilterChev"></i>
+        </button>
+      </div>
+
+      <div class="cf-filter-drawer" id="cfFilterDrawer">
         <div class="cf-select-row">
           <select id="cfFeedCategorySel" class="cf-mini-select">
             <option value="all">Category: All</option>
@@ -177,10 +466,10 @@ window.CampusFindDashboard = (() => {
             <option value="latest">Sort: Latest First</option>
             <option value="claims">Sort: Most Claims</option>
           </select>
+          <button type="button" id="cfFeedRefreshBtn" class="cf-refresh-btn">
+            <i class="fa-solid fa-rotate-right"></i> <span>Refresh</span>
+          </button>
         </div>
-        <button type="button" id="cfFeedRefreshBtn" class="cf-refresh-btn">
-          <i class="fa-solid fa-rotate-right"></i> <span>Refresh</span>
-        </button>
       </div>
 
       <div class="cf-feed-list" id="cfNewsfeedGrid"></div>
@@ -195,6 +484,17 @@ window.CampusFindDashboard = (() => {
         btn.classList.add('active');
         renderNewsfeedCards();
       });
+    });
+
+    document.getElementById('cfFilterToggleBtn')?.addEventListener('click', () => {
+      const drawer = document.getElementById('cfFilterDrawer');
+      const chev = document.getElementById('cfFilterChev');
+      const btn = document.getElementById('cfFilterToggleBtn');
+      const opened = drawer?.classList.toggle('open');
+      btn?.setAttribute('aria-expanded', String(Boolean(opened)));
+      if (chev) {
+        chev.className = opened ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+      }
     });
 
     document.getElementById('cfFeedSearchInput')?.addEventListener('input', (e) => {
@@ -242,8 +542,11 @@ window.CampusFindDashboard = (() => {
         if (
           !loc.includes('seu') &&
           !loc.includes('campus') &&
+          !loc.includes('building') &&
+          !loc.includes('textile') &&
+          !loc.includes('cafeteria') &&
           !loc.includes('library') &&
-          !loc.includes('academic')
+          !loc.includes('prayer')
         ) {
           return false;
         }
@@ -293,7 +596,6 @@ window.CampusFindDashboard = (() => {
         const isApproved = Boolean(item.hasApprovedClaim || item.displayStatus === 'approved');
         const claimCount = Number(item.claimCount ?? 0);
         const rejectedCount = Number(item.rejectedCount ?? 0);
-        const reporterName = item.reporter?.name || 'SEU Student';
         const relTime = formatRelativeTime(item.eventDate || item.createdAt);
 
         const rightStatsHtml = isFound
@@ -315,10 +617,6 @@ window.CampusFindDashboard = (() => {
             </button>
           `
           : `
-            <div class="cf-lost-helper-note">
-              <i class="fa-solid fa-hand-holding-heart"></i>
-              <span>Saw or found this lost item? Report it as found to help the owner.</span>
-            </div>
             <button type="button" class="cf-view-details-btn lost-found-btn" data-action="report-found" data-item-title="${encodeURIComponent(
               item.title || ''
             )}">
@@ -342,21 +640,15 @@ window.CampusFindDashboard = (() => {
               <p class="cf-feed-summary">${item.description || ''}</p>
 
               <div class="cf-feed-submeta">
-                <span><i class="fa-solid fa-location-dot"></i> ${item.locationName || 'SEU Campus'}</span>
+                <span><i class="fa-solid fa-location-dot"></i> ${item.locationName || 'Main Building'}</span>
                 <span><i class="fa-regular fa-clock"></i> ${relTime}</span>
-              </div>
-
-              <div class="cf-feed-author-row">
-                <span class="cf-author-chip">
-                  <i class="fa-solid fa-user"></i> Posted by: ${reporterName}
-                </span>
               </div>
 
               ${
                 isApproved
                   ? `
                 <div class="cf-returned-banner">
-                  <span><i class="fa-solid fa-circle-check"></i> Approved / Returned to: <strong>${
+                  <span><i class="fa-solid fa-circle-check"></i> Returned to <strong>${
                     item.approvedRecipientName || 'Verified Claimant'
                   }</strong></span>
                   <span class="cf-returned-pill"><i class="fa-solid fa-check"></i> Approved</span>
@@ -406,10 +698,10 @@ window.CampusFindDashboard = (() => {
   const loadRealData = async (currentUser) => {
     renderUser(currentUser);
     ensureNewsfeedSection();
+    ensureProfileMount();
 
     try {
-      const statsRes = await fetch('/api/admin/stats');
-      const statsData = await statsRes.json();
+      const statsData = await api.get('/api/admin/stats');
       if (statsData.success && statsData.stats) {
         document.getElementById('statTotal').textContent = statsData.stats.total ?? 0;
         document.getElementById('statMatched').textContent = statsData.stats.matched ?? 0;
@@ -419,12 +711,15 @@ window.CampusFindDashboard = (() => {
     } catch (_) {}
 
     try {
-      const itemsRes = await fetch('/api/items');
-      const itemsData = await itemsRes.json();
+      const itemsData = await api.get('/api/items');
       const items = (itemsData.success && itemsData.items) || [];
       cachedItems = items;
       if (isFeedMode) {
         renderNewsfeedCards();
+      } else if (isProfileMode) {
+        window.CampusFindProfile?.renderProfileView('cfProfileMount');
+      } else {
+        ensureDashboardMapView();
       }
 
       const container = document.getElementById('recentItemsList');
@@ -457,7 +752,7 @@ window.CampusFindDashboard = (() => {
               }</span>
             </div>
             <p class="item-meta"><i class="fa-solid fa-location-dot"></i> ${
-              latest.locationName || latest.locationLabel || 'SEU Campus'
+              latest.locationName || latest.locationLabel || 'Main Building'
             }</p>
             <p class="item-meta" style="font-weight:700;">
               ${
@@ -521,11 +816,7 @@ window.CampusFindDashboard = (() => {
         if (action === 'logout') {
           window.CampusFindAuth?.showLanding();
         } else if (action === 'profile') {
-          const profileTrigger =
-            document.querySelector('.pc-nav-btn[data-tab="profile"]') ||
-            document.querySelector('.drawer-link[data-tab="profile"]') ||
-            document.querySelector('.nav-item[data-tab="profile"]');
-          profileTrigger?.click();
+          switchViewMode('profile');
         }
       });
     });
@@ -534,9 +825,17 @@ window.CampusFindDashboard = (() => {
   document.addEventListener('DOMContentLoaded', () => {
     if (isFeedMode) {
       switchViewMode('feed');
+    } else if (isProfileMode) {
+      switchViewMode('profile');
     } else {
       setActiveNavHighlight('home');
+      ensureDashboardMapView();
     }
+
+    document.getElementById('viewFullMapLink')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.location.href = '/map.html';
+    });
 
     document.querySelectorAll('.pc-search-box input').forEach((inp) => {
       inp.addEventListener('input', (e) => {
@@ -556,6 +855,25 @@ window.CampusFindDashboard = (() => {
     document.querySelectorAll('[data-tab="feed"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         switchViewMode('feed');
+      });
+    });
+
+    document.querySelectorAll('[data-tab="profile"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        document.getElementById('mobileDrawer')?.classList.remove('open');
+        document.getElementById('drawerBackdrop')?.classList.remove('open');
+        switchViewMode('profile');
+      });
+    });
+
+    document.querySelectorAll('[data-tab="map"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById('mobileDrawer')?.classList.remove('open');
+        document.getElementById('drawerBackdrop')?.classList.remove('open');
+        window.location.href = '/map.html';
       });
     });
 
@@ -600,12 +918,10 @@ window.CampusFindDashboard = (() => {
       switchViewMode('feed');
     });
     document.getElementById('qaMapBtn')?.addEventListener('click', () => {
-      if (isFeedMode) switchViewMode('home');
-      document.getElementById('campusMapPreview')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.location.href = '/map.html';
     });
     document.getElementById('pcExploreMapBtn')?.addEventListener('click', () => {
-      if (isFeedMode) switchViewMode('home');
-      document.getElementById('campusMapPreview')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.location.href = '/map.html';
     });
 
     document.getElementById('qrCenterBtn')?.addEventListener('click', () => {

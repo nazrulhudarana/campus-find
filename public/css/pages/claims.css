@@ -1,0 +1,70 @@
+.clm-wrap {
+  max-width: 1120px;
+  margin: 20px auto 34px;
+  padding: 0 16px;
+}
+
+.clm-banner {
+  background: linear-gradient(135deg, #082B59 0%, #1261D6 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 18px;
+  box-shadow: 0 12px 28px rgba(8, 43, 89, 0.14);
+}
+
+.clm-banner h1 {
+  margin: 0 0 5px;
+  font-size: clamp(20px, 2.6vw, 27px);
+  font-weight: 900;
+}
+
+.clm-banner p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.clm-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.clm-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.clm-tab-btn {
+  border: 1px solid #dbeafe;
+  background: #ffffff;
+  color: #082B59;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.clm-tab-btn.active {
+  background: #1261D6;
+  border-color: #1261D6;
+  color: #ffffff;
+}
+
+.clm-card-panel {
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: 0 8px 24px rgba(8, 43, 89, 0.06);
+}

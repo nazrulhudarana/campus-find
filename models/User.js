@@ -1,5 +1,27 @@
 const mongoose = require('mongoose');
 
+const profileChangeRequestSchema = new mongoose.Schema(
+  {
+    field: {
+      type: String,
+      enum: ['name', 'dateOfBirth', 'department'],
+      required: true
+    },
+    currentValue: { type: String, default: '' },
+    requestedValue: { type: String, required: true, trim: true },
+    idCardPhotoUrl: { type: String, required: true },
+    reason: { type: String, trim: true, default: '' },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    },
+    adminNote: { type: String, default: '' },
+    reviewedAt: { type: Date }
+  },
+  { timestamps: true }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -25,6 +47,16 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    batch: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    dateOfBirth: {
+      type: String,
+      required: true,
+      trim: true
+    },
     password: {
       type: String,
       required: true,
@@ -39,6 +71,14 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true
+    },
+    avatarUrl: {
+      type: String,
+      default: ''
+    },
+    coverUrl: {
+      type: String,
+      default: ''
     },
     telegramHandle: {
       type: String,
@@ -57,6 +97,10 @@ const userSchema = new mongoose.Schema(
     isBlocked: {
       type: Boolean,
       default: false
+    },
+    profileChangeRequests: {
+      type: [profileChangeRequestSchema],
+      default: []
     }
   },
   { timestamps: true }

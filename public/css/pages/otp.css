@@ -1,0 +1,104 @@
+body {
+  min-height: 100vh;
+  background: linear-gradient(145deg, #07193d 0%, #0f357a 55%, #1d4ed8 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.otp-card {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 28px 24px;
+  box-shadow: 0 28px 70px rgba(7, 25, 61, 0.45);
+  text-align: center;
+}
+
+.otp-logo {
+  height: 68px;
+  width: auto;
+  max-width: 240px;
+  object-fit: contain;
+  margin: 0 auto 12px;
+  display: block;
+}
+
+.otp-card h2 {
+  font-size: 22px;
+  font-weight: 900;
+  color: #0b2559;
+  margin-bottom: 6px;
+}
+
+.otp-sub {
+  font-size: 13.5px;
+  color: #475569;
+  margin-bottom: 14px;
+}
+
+.otp-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #c2410c;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  margin-bottom: 16px;
+}
+
+.otp-code-input {
+  width: 100%;
+  text-align: center;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 10px;
+  padding: 12px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  margin-bottom: 14px;
+  outline: none;
+}
+
+.otp-code-input:focus {
+  border-color: #1d4ed8;
+}
+
+.otp-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.otp-link-btn {
+  background: none;
+  border: none;
+  color: #1d4ed8;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.otp-link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dev-otp-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 14px;
+  display: none;
+}

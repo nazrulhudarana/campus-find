@@ -2,11 +2,15 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const OtpCode = require('../models/OtpCode');
+const appConfig = require('../config/appConfig');
 const { sendOtpEmail, sendWelcomeManualEmail } = require('../services/emailService');
-
-const SEU_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@seu\.edu\.bd$/i;
-const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
-const OTP_TTL_MS = 5 * 60 * 1000;
+const {
+  validateSignupInput,
+  validateLoginInput,
+  validateForgotPasswordInput,
+  validateResetPasswordInput,
+  validateProfileUpdateInput
+} = require('../validators/authValidator');
 
 const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -18,42 +22,32 @@ const generateSixDigitOtp = () => {
   return String(Math.floor(100000 + Math.random() * 900000));
 };
 
+const serializeUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  studentId: user.studentId,
+  email: user.email,
+  department: user.department,
+  batch: user.batch || '',
+  dateOfBirth: user.dateOfBirth || '',
+  phone: user.phone,
+  avatarUrl: user.avatarUrl || '',
+  coverUrl: user.coverUrl || '',
+  role: user.role,
+  telegramHandle: user.telegramHandle || '',
+  telegramChatId: user.telegramChatId || '',
+  heroPoints: user.heroPoints ?? 0
+});
+
 const startSignupOtp = async (req, res) => {
   try {
-    const { name, studentId, email, department, phone, password, telegramHandle, telegramChatId } = req.body;
-
-    if (!name || !studentId || !email || !department || !phone || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Name, Student ID, @seu.edu.bd Email, Department, WhatsApp Phone Number, and Password are required'
-      });
-    }
-
-    const cleanEmail = email.toLowerCase().trim();
-    if (!SEU_EMAIL_REGEX.test(cleanEmail)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please use your valid @seu.edu.bd university email address'
-      });
-    }
-
-    const cleanPhone = String(phone).replace(/[\s()-]/g, '').trim();
-    if (!PHONE_REGEX.test(cleanPhone)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter a valid WhatsApp phone number (10–15 digits)'
-      });
-    }
-
-    if (String(password).length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 6 characters'
-      });
+    const { error, value } = validateSignupInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     const existingUser = await User.findOne({
-      $or: [{ email: cleanEmail }, { studentId: studentId.trim() }]
+      $or: [{ email: value.email }, { studentId: value.studentId }]
     });
 
     if (existingUser) {
@@ -64,41 +58,35 @@ const startSignupOtp = async (req, res) => {
     }
 
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const hashedPassword = await bcrypt.hash(value.password, salt);
 
     const otp = generateSixDigitOtp();
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const expiresAt = new Date(Date.now() + appConfig.otpTtlMs);
 
-    await OtpCode.deleteMany({ email: cleanEmail, purpose: 'signup' });
+    await OtpCode.deleteMany({ email: value.email, purpose: 'signup' });
     await OtpCode.create({
-      email: cleanEmail,
+      email: value.email,
       code: otp,
       purpose: 'signup',
       expiresAt,
       payload: {
-        name: name.trim(),
-        studentId: studentId.trim(),
-        email: cleanEmail,
-        department: String(department).trim(),
-        phone: cleanPhone,
-        password: hashedPassword,
-        telegramHandle: (telegramHandle || '').trim().replace(/^@/, ''),
-        telegramChatId: (telegramChatId || '').trim()
+        ...value,
+        password: hashedPassword
       }
     });
 
     const mailInfo = await sendOtpEmail({
-      to: cleanEmail,
+      to: value.email,
       otp,
       purpose: 'signup',
-      name: name.trim()
+      name: value.name
     });
 
     res.json({
       success: true,
-      email: cleanEmail,
+      email: value.email,
       expiresAt: expiresAt.toISOString(),
-      message: `6-digit OTP sent to ${cleanEmail}`,
+      message: `6-digit OTP sent to ${value.email}`,
       devOtp: mailInfo.devFallback ? otp : undefined
     });
   } catch (error) {
@@ -108,7 +96,7 @@ const startSignupOtp = async (req, res) => {
 
 const verifySignupOtp = async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const { email, otp } = req.body || {};
     if (!email || !otp) {
       return res.status(400).json({
         success: false,
@@ -116,7 +104,7 @@ const verifySignupOtp = async (req, res) => {
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
     const record = await OtpCode.findOne({
       email: cleanEmail,
       purpose: 'signup'
@@ -173,18 +161,7 @@ const verifySignupOtp = async (req, res) => {
     res.status(201).json({
       success: true,
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        studentId: user.studentId,
-        email: user.email,
-        department: user.department,
-        phone: user.phone,
-        role: user.role,
-        telegramHandle: user.telegramHandle,
-        telegramChatId: user.telegramChatId,
-        heroPoints: user.heroPoints
-      }
+      user: serializeUser(user)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -193,28 +170,16 @@ const verifySignupOtp = async (req, res) => {
 
 const loginUser = async (req, res) => {
   try {
-    const { identifier, password, rememberMe = false } = req.body;
-
-    if (!identifier || !password) {
-      return res.status(400).json({
-        success: false,
-        message: '@seu.edu.bd email or Student ID and password are required'
-      });
-    }
-
-    const cleanId = identifier.trim();
-    if (cleanId.includes('@') && !SEU_EMAIL_REGEX.test(cleanId.toLowerCase())) {
-      return res.status(400).json({
-        success: false,
-        message: 'Only @seu.edu.bd emails are allowed'
-      });
+    const { error, value } = validateLoginInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     const user = await User.findOne({
-      $or: [{ email: cleanId.toLowerCase() }, { studentId: cleanId }]
+      $or: [{ email: value.cleanId.toLowerCase() }, { studentId: value.cleanId }]
     });
 
-    if (!user) {
+    if (!user || typeof user.password !== 'string' || !user.password) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
@@ -222,29 +187,18 @@ const loginUser = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Account is blocked by admin' });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    const isMatch = await bcrypt.compare(value.password, user.password);
     if (!isMatch) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
-    const token = generateToken(user._id, Boolean(rememberMe));
+    const token = generateToken(user._id, value.rememberMe);
 
     res.json({
       success: true,
       token,
-      rememberMe: Boolean(rememberMe),
-      user: {
-        id: user._id,
-        name: user.name,
-        studentId: user.studentId,
-        email: user.email,
-        department: user.department,
-        phone: user.phone,
-        role: user.role,
-        telegramHandle: user.telegramHandle,
-        telegramChatId: user.telegramChatId,
-        heroPoints: user.heroPoints
-      }
+      rememberMe: value.rememberMe,
+      user: serializeUser(user)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -253,7 +207,7 @@ const loginUser = async (req, res) => {
 
 const verifyLoginOtp = async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const { email, otp } = req.body || {};
     if (!email || !otp) {
       return res.status(400).json({
         success: false,
@@ -261,7 +215,7 @@ const verifyLoginOtp = async (req, res) => {
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
     const record = await OtpCode.findOne({
       email: cleanEmail,
       purpose: 'login'
@@ -301,18 +255,7 @@ const verifyLoginOtp = async (req, res) => {
     res.json({
       success: true,
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        studentId: user.studentId,
-        email: user.email,
-        department: user.department,
-        phone: user.phone,
-        role: user.role,
-        telegramHandle: user.telegramHandle,
-        telegramChatId: user.telegramChatId,
-        heroPoints: user.heroPoints
-      }
+      user: serializeUser(user)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -321,12 +264,12 @@ const verifyLoginOtp = async (req, res) => {
 
 const resendOtp = async (req, res) => {
   try {
-    const { email, purpose = 'signup' } = req.body;
+    const { email, purpose = 'signup' } = req.body || {};
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
     const prev = await OtpCode.findOne({ email: cleanEmail, purpose }).sort({ createdAt: -1 });
 
     if (!prev || !prev.payload) {
@@ -337,7 +280,7 @@ const resendOtp = async (req, res) => {
     }
 
     const otp = generateSixDigitOtp();
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const expiresAt = new Date(Date.now() + appConfig.otpTtlMs);
 
     await OtpCode.deleteMany({ email: cleanEmail, purpose });
     await OtpCode.create({
@@ -371,20 +314,12 @@ const resendOtp = async (req, res) => {
 
 const forgotPasswordOtp = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, message: '@seu.edu.bd email is required' });
+    const { error, value } = validateForgotPasswordInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
-    if (!SEU_EMAIL_REGEX.test(cleanEmail)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Only @seu.edu.bd email addresses are allowed'
-      });
-    }
-
-    const user = await User.findOne({ email: cleanEmail });
+    const user = await User.findOne({ email: value.cleanEmail });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -393,11 +328,11 @@ const forgotPasswordOtp = async (req, res) => {
     }
 
     const otp = generateSixDigitOtp();
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const expiresAt = new Date(Date.now() + appConfig.otpTtlMs);
 
-    await OtpCode.deleteMany({ email: cleanEmail, purpose: 'reset' });
+    await OtpCode.deleteMany({ email: value.cleanEmail, purpose: 'reset' });
     await OtpCode.create({
-      email: cleanEmail,
+      email: value.cleanEmail,
       code: otp,
       purpose: 'reset',
       expiresAt,
@@ -405,7 +340,7 @@ const forgotPasswordOtp = async (req, res) => {
     });
 
     const mailInfo = await sendOtpEmail({
-      to: cleanEmail,
+      to: value.cleanEmail,
       otp,
       purpose: 'reset',
       name: user.name
@@ -413,7 +348,7 @@ const forgotPasswordOtp = async (req, res) => {
 
     res.json({
       success: true,
-      message: `Password reset OTP sent to ${cleanEmail}`,
+      message: `Password reset OTP sent to ${value.cleanEmail}`,
       devOtp: mailInfo.devFallback ? otp : undefined
     });
   } catch (error) {
@@ -423,24 +358,13 @@ const forgotPasswordOtp = async (req, res) => {
 
 const resetPasswordWithOtp = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
-    if (!email || !otp || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email, 6-digit OTP, and new password are required'
-      });
+    const { error, value } = validateResetPasswordInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
-    if (String(newPassword).length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'New password must be at least 6 characters'
-      });
-    }
-
-    const cleanEmail = email.toLowerCase().trim();
     const record = await OtpCode.findOne({
-      email: cleanEmail,
+      email: value.cleanEmail,
       purpose: 'reset'
     }).sort({ createdAt: -1 });
 
@@ -452,14 +376,14 @@ const resetPasswordWithOtp = async (req, res) => {
     }
 
     if (new Date() > new Date(record.expiresAt)) {
-      await OtpCode.deleteMany({ email: cleanEmail, purpose: 'reset' });
+      await OtpCode.deleteMany({ email: value.cleanEmail, purpose: 'reset' });
       return res.status(400).json({
         success: false,
         message: 'Reset OTP has expired. Please request a new code.'
       });
     }
 
-    if (record.code !== String(otp).trim()) {
+    if (record.code !== value.otp) {
       return res.status(400).json({
         success: false,
         message: 'Invalid 6-digit OTP code'
@@ -467,12 +391,12 @@ const resetPasswordWithOtp = async (req, res) => {
     }
 
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(String(newPassword), salt);
+    const hashedPassword = await bcrypt.hash(value.newPassword, salt);
 
     await User.findByIdAndUpdate(record.payload.userId, {
       $set: { password: hashedPassword }
     });
-    await OtpCode.deleteMany({ email: cleanEmail, purpose: 'reset' });
+    await OtpCode.deleteMany({ email: value.cleanEmail, purpose: 'reset' });
 
     res.json({
       success: true,
@@ -489,26 +413,9 @@ const getMe = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { name, department, phone, telegramHandle, telegramChatId } = req.body;
-    const updates = {};
-
-    if (name !== undefined) updates.name = name.trim();
-    if (department !== undefined) updates.department = String(department).trim();
-    if (phone !== undefined) {
-      const cleanPhone = String(phone).replace(/[\s()-]/g, '').trim();
-      if (!PHONE_REGEX.test(cleanPhone)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Please enter a valid phone number'
-        });
-      }
-      updates.phone = cleanPhone;
-    }
-    if (telegramHandle !== undefined) {
-      updates.telegramHandle = telegramHandle.trim().replace(/^@/, '');
-    }
-    if (telegramChatId !== undefined) {
-      updates.telegramChatId = String(telegramChatId).trim();
+    const { error, value: updates } = validateProfileUpdateInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     const updatedUser = await User.findByIdAndUpdate(

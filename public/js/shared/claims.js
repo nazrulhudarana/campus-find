@@ -6,6 +6,9 @@ window.CampusFindClaims = (() => {
   let activeCameraStream = null;
   let capturedHandoverDataUrl = '';
   const renderedMiniMaps = new Map();
+  const publicAvatarById = new Map();
+  const publicAvatarByName = new Map();
+  const publicAvatarByEmail = new Map();
 
   const isMobileViewport = () => window.innerWidth <= 768;
 
@@ -14,12 +17,200 @@ window.CampusFindClaims = (() => {
 
   const getCurrentUser = () => {
     try {
-      return JSON.parse(
-        localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY) || 'null'
-      );
+      const raw =
+        localStorage.getItem(USER_KEY) ||
+        sessionStorage.getItem(USER_KEY) ||
+        localStorage.getItem('user') ||
+        sessionStorage.getItem('user') ||
+        'null';
+      return JSON.parse(raw);
     } catch (_) {
       return null;
     }
+  };
+
+  const extractPublicAvatar = (obj) => {
+    if (!obj || typeof obj !== 'object') return '';
+    const candidate =
+      obj.avatarUrl ||
+      obj.avatar ||
+      obj.profilePic ||
+      obj.photo ||
+      obj.image ||
+      obj.userAvatar ||
+      '';
+    return String(candidate || '').trim();
+  };
+
+  const registerPublicAvatar = (person) => {
+    if (!person || typeof person !== 'object') return;
+    const pic = extractPublicAvatar(person);
+    if (!pic) return;
+
+    const id = String(person._id || person.id || '').trim();
+    const name = String(person.name || '').trim().toLowerCase();
+    const email = String(person.email || '').trim().toLowerCase();
+
+    if (id) publicAvatarById.set(id, pic);
+    if (name) publicAvatarByName.set(name, pic);
+    if (email) publicAvatarByEmail.set(email, pic);
+  };
+
+  const hydratePublicAvatars = async (claimsList = []) => {
+    try {
+      const me = getCurrentUser();
+      registerPublicAvatar(me);
+
+      if (Array.isArray(claimsList)) {
+        claimsList.forEach((c) => {
+          registerPublicAvatar(c?.founder);
+          registerPublicAvatar(c?.claimant);
+          registerPublicAvatar(c?.item?.reporter);
+          if (Array.isArray(c?.messages)) {
+            c.messages.forEach((m) => registerPublicAvatar(m?.sender));
+          }
+        });
+      }
+
+      const itemsRes = await fetch('/api/items');
+      const itemsData = await itemsRes.json();
+      const items = itemsData?.success && Array.isArray(itemsData.items) ? itemsData.items : [];
+      items.forEach((it) => {
+        registerPublicAvatar(it?.reporter);
+        registerPublicAvatar(it?.owner);
+        registerPublicAvatar(it?.user);
+      });
+
+      const endpoints = ['/api/users/public', '/api/avatars', '/api/users'];
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep);
+          if (!res.ok) continue;
+          const payload = await res.json();
+          const list = Array.isArray(payload?.users)
+            ? payload.users
+            : Array.isArray(payload?.avatars)
+            ? payload.avatars
+            : Array.isArray(payload)
+            ? payload
+            : [];
+          list.forEach((u) => registerPublicAvatar(u));
+          if (list.length > 0) break;
+        } catch (_) {}
+      }
+    } catch (_) {}
+  };
+
+  const getInitials = (name = '') => {
+    const parts = String(name || 'SU')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length === 0) return 'SU';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  };
+
+  const buildRemoteInitialsUrl = (name = 'Student', bg = '1261D6') =>
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(
+      String(name || 'Student').trim()
+    )}&background=${bg}&color=ffffff&size=128&bold=true`;
+
+  const getAvatarUrl = (person = {}, fallbackName = 'Student') => {
+    registerPublicAvatar(person);
+
+    const me = getCurrentUser() || {};
+    const personId = String(
+      (person && typeof person === 'object' ? person._id || person.id : person) || ''
+    ).trim();
+    const myId = String(me?._id || me?.id || '').trim();
+    const personName = String(
+      (person && typeof person === 'object' ? person.name : fallbackName) || fallbackName
+    ).trim();
+    const nameKey = personName.toLowerCase();
+    const emailKey = String(person && typeof person === 'object' ? person.email || '' : '')
+      .trim()
+      .toLowerCase();
+
+    const directPic = extractPublicAvatar(person);
+    if (directPic) return directPic;
+
+    if (personId && publicAvatarById.has(personId)) {
+      return publicAvatarById.get(personId);
+    }
+
+    if (emailKey && publicAvatarByEmail.has(emailKey)) {
+      return publicAvatarByEmail.get(emailKey);
+    }
+
+    if (nameKey && publicAvatarByName.has(nameKey)) {
+      return publicAvatarByName.get(nameKey);
+    }
+
+    if (myId && personId && myId === personId) {
+      const myPic = extractPublicAvatar(me);
+      if (myPic) return myPic;
+    }
+
+    return buildRemoteInitialsUrl(personName, '1261D6');
+  };
+
+  const renderAvatarImgHtml = (src, altText, className = '', extraAttrs = '') => {
+    const init = getInitials(altText);
+    const fallbackUrl = buildRemoteInitialsUrl(altText, '1261D6');
+    return `
+      <img
+        src="${src}"
+        alt="${altText}"
+        class="${className}"
+        ${extraAttrs}
+        onerror="if(this.dataset.fbDone){this.replaceWith(Object.assign(document.createElement('span'),{className:'cf-avatar-fallback-circle',textContent:'${init}'}));}else{this.dataset.fbDone='1';this.src='${fallbackUrl}';}"
+      />
+    `;
+  };
+
+  const formatLastSeenAgo = (dateInput) => {
+    if (!dateInput) return 'Offline';
+    const ts = new Date(dateInput).getTime();
+    if (!Number.isFinite(ts)) return 'Offline';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 120) return 'Online now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `Last seen ${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `Last seen ${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    return `Last seen ${diffDay}d ago`;
+  };
+
+  const resolveRealPresence = (person = {}, claim = {}) => {
+    const candidateTime =
+      person?.lastActiveAt ||
+      person?.lastSeen ||
+      person?.updatedAt ||
+      (Array.isArray(claim?.messages) && claim.messages.length
+        ? claim.messages[claim.messages.length - 1]?.createdAt
+        : null);
+
+    if (!candidateTime && !person?.isOnline) {
+      return { isOnline: false, label: 'Last seen recently' };
+    }
+
+    if (candidateTime) {
+      const ts = new Date(candidateTime).getTime();
+      if (Number.isFinite(ts)) {
+        const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (person?.isOnline && diffSec < 180) {
+          return { isOnline: true, label: 'Online now' };
+        }
+        if (diffSec < 120 && person?.isOnline) {
+          return { isOnline: true, label: 'Online now' };
+        }
+        return { isOnline: false, label: formatLastSeenAgo(candidateTime) };
+      }
+    }
+
+    return { isOnline: false, label: 'Offline' };
   };
 
   const stopLiveTracking = () => {
@@ -169,6 +360,9 @@ window.CampusFindClaims = (() => {
       return;
     }
 
+    registerPublicAvatar(item?.reporter);
+    await hydratePublicAvatars();
+
     const backdrop = ensureModalRoot();
     const titleEl = document.getElementById('cfClaimModalTitle');
     const bodyEl = document.getElementById('cfClaimModalBody');
@@ -228,6 +422,7 @@ window.CampusFindClaims = (() => {
       });
       const myData = await myRes.json();
       if (myData.success && Array.isArray(myData.claims)) {
+        await hydratePublicAvatars(myData.claims);
         alreadyClaimedClaim =
           myData.claims.find(
             (c) =>
@@ -377,36 +572,50 @@ window.CampusFindClaims = (() => {
   const renderDeliveryTicks = (msg, isMine) => {
     if (!isMine) return '';
     const st = msg.deliveryStatus || 'sent';
-    if (st === 'seen') {
-      return `<span class="cf-tick seen" title="Seen"><i class="fa-solid fa-check-double"></i> Seen</span>`;
+    if (st === 'seen' || st === 'delivered') {
+      return `<span class="cf-msg-ticks seen" title="${st}"><i class="fa-solid fa-check-double"></i></span>`;
     }
-    if (st === 'delivered') {
-      return `<span class="cf-tick delivered" title="Delivered"><i class="fa-solid fa-check-double"></i> Delivered</span>`;
-    }
-    return `<span class="cf-tick sent" title="Sent (Unseen)"><i class="fa-solid fa-check"></i> Sent • Unseen</span>`;
+    return `<span class="cf-msg-ticks sent" title="Sent"><i class="fa-solid fa-check"></i></span>`;
   };
 
-  const renderConversationHtml = (claim, meId) => {
+  const renderConversationHtml = (claim, meId, peerAvatarUrl) => {
     const msgs = Array.isArray(claim.messages) ? claim.messages : [];
     if (msgs.length === 0) {
       return '<p class="cf-chat-empty">No messages yet. Start chatting below.</p>';
     }
 
+    let lastDateLabel = '';
+
     return msgs
       .map((m, idx) => {
+        const msgDate = m.createdAt ? new Date(m.createdAt) : new Date();
+        const dateLabel = msgDate.toLocaleDateString([], {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        });
+
+        let datePillHtml = '';
+        if (dateLabel !== lastDateLabel) {
+          lastDateLabel = dateLabel;
+          datePillHtml = `<div class="cf-chat-date-pill">${dateLabel}</div>`;
+        }
+
         if (m.messageType === 'system' || m.messageType === 'reminder') {
           const isRem = m.messageType === 'reminder';
           return `
-            <div class="cf-chat-system ${isRem ? 'reminder' : ''}">
-              <i class="fa-solid ${isRem ? 'fa-bell' : 'fa-circle-info'}"></i> ${m.text}
+            ${datePillHtml}
+            <div class="cf-chat-info-card ${isRem ? 'reminder' : ''}">
+              <span class="cf-info-badge"><i class="fa-solid ${isRem ? 'fa-bell' : 'fa-circle-info'}"></i></span>
+              <span>${m.text}</span>
             </div>
           `;
         }
 
         const isMine = String(m.sender?._id || m.sender) === String(meId);
-        const timeStr = m.createdAt
-          ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : '';
+        const timeStr = msgDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const senderLabel = m.senderName || (isMine ? 'You' : 'Member');
+        const senderPic = getAvatarUrl(m.sender, senderLabel) || peerAvatarUrl;
 
         let mediaHtml = '';
         if (m.imageUrl) {
@@ -467,20 +676,35 @@ window.CampusFindClaims = (() => {
           `;
         }
 
-        return `
-          <div class="cf-chat-bubble ${isMine ? 'mine' : 'theirs'}">
-            <div class="cf-chat-meta">
-              <strong>${m.senderName || (isMine ? 'You' : 'Member')}</strong>
-              <span>${timeStr}</span>
+        if (isMine) {
+          return `
+            ${datePillHtml}
+            <div class="cf-msg-row mine">
+              <div class="cf-msg-bubble mine">
+                ${m.text ? `<p class="cf-msg-text">${m.text}</p>` : ''}
+                ${mediaHtml}
+                ${locHtml}
+                <div class="cf-msg-footer">
+                  <span class="cf-msg-time">${timeStr}</span>
+                  ${renderDeliveryTicks(m, true)}
+                </div>
+              </div>
             </div>
-            ${m.text ? `<p>${m.text}</p>` : ''}
-            ${mediaHtml}
-            ${locHtml}
-            ${
-              isMine
-                ? `<div class="cf-chat-status-line">${renderDeliveryTicks(m, isMine)}</div>`
-                : ''
-            }
+          `;
+        }
+
+        return `
+          ${datePillHtml}
+          <div class="cf-msg-row theirs">
+            ${renderAvatarImgHtml(senderPic, senderLabel, 'cf-msg-peer-avatar')}
+            <div class="cf-msg-bubble theirs">
+              ${m.text ? `<p class="cf-msg-text">${m.text}</p>` : ''}
+              ${mediaHtml}
+              ${locHtml}
+              <div class="cf-msg-footer">
+                <span class="cf-msg-time">${timeStr}</span>
+              </div>
+            </div>
           </div>
         `;
       })
@@ -530,6 +754,7 @@ window.CampusFindClaims = (() => {
     stopLiveTracking();
     stopCameraStream();
     capturedHandoverDataUrl = '';
+    await hydratePublicAvatars([initialClaim]);
 
     const token = getToken();
     const me = getCurrentUser();
@@ -548,6 +773,7 @@ window.CampusFindClaims = (() => {
         });
         const data = await res.json();
         if (data.success && Array.isArray(data.claims)) {
+          await hydratePublicAvatars(data.claims);
           return data.claims.find((c) => String(c._id) === String(initialClaim._id)) || null;
         }
       } catch (_) {}
@@ -555,6 +781,10 @@ window.CampusFindClaims = (() => {
     };
 
     let claim = (await fetchFreshClaim()) || initialClaim;
+    registerPublicAvatar(claim?.founder);
+    registerPublicAvatar(claim?.claimant);
+    registerPublicAvatar(claim?.item?.reporter);
+
     const founderId = String(claim.founder?._id || claim.founder || '');
     const isFounder = meId && founderId === String(meId);
     const isLocked = Boolean(claim.chatLocked || claim.status === 'resolved');
@@ -562,39 +792,63 @@ window.CampusFindClaims = (() => {
     const hasMeetupSet = Boolean(claim.meetupPlan?.address && claim.meetupPlan?.meetupTime);
     const showApproveButton = !isApproved && !hasMeetupSet;
 
+    const peerPerson = isFounder ? claim.claimant : claim.founder;
+    const peerName = peerPerson?.name || (isFounder ? 'Claimant' : 'Founder');
+    const peerDept = peerPerson?.department || 'Department of CSE';
+    const peerAvatar = getAvatarUrl(peerPerson, peerName);
+    const presence = resolveRealPresence(peerPerson, claim);
+
     const score = Number(claim.answerMatchScore ?? 0);
     const scoreTone = score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low';
     const qaList = Array.isArray(claim.proofAnswers) ? claim.proofAnswers : [];
+    const firstQa = qaList[0] || { question: 'Proof question', answer: '—' };
 
-    const meetupTimeVal = claim.meetupPlan?.meetupTime
-      ? new Date(
-          new Date(claim.meetupPlan.meetupTime).getTime() -
-            new Date().getTimezoneOffset() * 60000
-        )
+    const meetupDateObj = claim.meetupPlan?.meetupTime
+      ? new Date(claim.meetupPlan.meetupTime)
+      : null;
+    const meetupTimeVal = meetupDateObj
+      ? new Date(meetupDateObj.getTime() - new Date().getTimezoneOffset() * 60000)
           .toISOString()
           .slice(0, 16)
       : '';
+    const meetupPrettyDate = meetupDateObj
+      ? `${meetupDateObj.toLocaleDateString([], {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        })} • ${meetupDateObj.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit'
+        })}`
+      : 'Schedule pending';
 
     if (titleEl) {
       titleEl.textContent = `Claim Review — ${claim.item?.title || 'Item'}`;
     }
 
     bodyEl.innerHTML = `
-      <div class="cf-review-compact-bar">
-        <div class="cf-review-person">
-          <strong>${claim.claimant?.name || 'Student'}</strong>
-          <span>${claim.claimant?.studentId || ''} ${
-      claim.claimant?.department ? `• ${claim.claimant.department}` : ''
-    }</span>
-        </div>
-        <div class="cf-compact-badges">
-          <div class="cf-score-pill ${scoreTone}">
-            <span>Match</span>
-            <strong>${score}%</strong>
+      <div class="cf-partner-card-compact">
+        <div class="cf-partner-left">
+          <div class="cf-partner-avatar-wrap">
+            ${renderAvatarImgHtml(peerAvatar, peerName)}
+            <span class="cf-partner-online-dot ${presence.isOnline ? 'online' : 'offline'}"></span>
           </div>
-          <span class="cf-status-tag status-${claim.status || 'pending'}">${(
-      claim.status || 'pending'
-    ).toUpperCase()}</span>
+          <div class="cf-partner-meta">
+            <div class="cf-partner-name-row">
+              <strong>${peerName}</strong>
+              <i class="fa-solid fa-circle-check cf-verified-badge"></i>
+            </div>
+            <span class="cf-partner-dept"><i class="fa-solid fa-graduation-cap"></i> ${peerDept}</span>
+            <span class="cf-presence-pill ${presence.isOnline ? 'online' : 'offline'}">
+              <span class="dot"></span> ${isLocked ? 'Completed' : presence.label}
+            </span>
+          </div>
+        </div>
+        <div class="cf-partner-right-compact">
+          <span class="cf-match-inline ${scoreTone}">Match ${score}%</span>
+          <a href="/?view=profile" class="cf-view-profile-compact">
+            <i class="fa-solid fa-user"></i> Profile
+          </a>
         </div>
       </div>
 
@@ -614,11 +868,95 @@ window.CampusFindClaims = (() => {
           : ''
       }
 
-      <div class="cf-qa-dropdown">
-        <button type="button" class="cf-qa-toggle-btn" id="cfToggleQaBtn" aria-expanded="false">
-          <span><i class="fa-solid fa-circle-question"></i> Proof Questions &amp; Answers (${qaList.length})</span>
+      ${
+        isApproved || hasMeetupSet
+          ? `
+        <div class="cf-meetup-banner-card">
+          <div class="cf-meetup-banner-top">
+            <div class="cf-meetup-cal-icon">
+              <i class="fa-solid fa-calendar-days"></i>
+            </div>
+            <div class="cf-meetup-banner-info">
+              <div class="cf-meetup-title-line">
+                <strong>Meetup at ${claim.meetupPlan?.address || 'Campus Spot'}</strong>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="cf-confirmed-pill">
+                    <i class="fa-solid fa-circle-check"></i> ${
+                      hasMeetupSet ? 'Confirmed' : 'Pending Time'
+                    }
+                  </span>
+                  ${
+                    !isLocked
+                      ? `<button type="button" class="cf-meetup-edit-toggle" id="cfToggleMeetupEditBtn">
+                      <i class="fa-solid fa-pen"></i> Edit
+                    </button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="cf-meetup-sub-line">
+                <span><i class="fa-regular fa-clock"></i> ${meetupPrettyDate}</span>
+              </div>
+              <div class="cf-meetup-loc-line">
+                <span><i class="fa-solid fa-location-dot"></i> ${
+                  claim.meetupPlan?.address || 'Set address via Edit'
+                }</span>
+              </div>
+            </div>
+          </div>
+
+          ${
+            !isLocked
+              ? `
+            <div class="cf-meetup-edit-drawer" id="cfMeetupEditDrawer" style="display:none;">
+              <div class="cf-meetup-grid-clean">
+                <input
+                  type="text"
+                  id="cfMeetupAddressInput"
+                  class="cf-input cf-clean-field"
+                  value="${claim.meetupPlan?.address || ''}"
+                  placeholder="Meetup address (e.g. In Front of Room No 330)"
+                />
+                <input
+                  type="datetime-local"
+                  id="cfMeetupTimeInput"
+                  class="cf-input cf-clean-field"
+                  value="${meetupTimeVal}"
+                />
+              </div>
+              <button type="button" class="cf-save-meetup-btn" id="cfSaveMeetupBtn">
+                <i class="fa-solid fa-clock"></i> ${
+                  hasMeetupSet ? 'Update Meetup & Email' : 'Save Meetup Time & Enable Reminder'
+                }
+              </button>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `
+          : ''
+      }
+
+      <div class="cf-qa-card-shell">
+        <button type="button" class="cf-qa-header-btn" id="cfToggleQaBtn" aria-expanded="false">
+          <span class="cf-qa-head-left">
+            <span class="cf-qa-q-badge">?</span>
+            <strong>Proof Questions &amp; Answers (${qaList.length})</strong>
+          </span>
           <i class="fa-solid fa-chevron-down" id="cfQaChevron"></i>
         </button>
+
+        <div class="cf-qa-preview-row">
+          <div class="cf-qa-preview-text">
+            <i class="fa-regular fa-comment-dots"></i>
+            <span><strong>Q:</strong> ${firstQa.question || 'Verification question'}</span>
+          </div>
+          <button type="button" class="cf-view-answer-btn" id="cfQuickViewAnswerBtn">
+            <i class="fa-solid fa-eye"></i> View Answer
+          </button>
+        </div>
+
         <div class="cf-qa-dropdown-body" id="cfQaDropdownBody">
           ${qaList
             .map(
@@ -641,61 +979,16 @@ window.CampusFindClaims = (() => {
         </div>
       </div>
 
-      ${
-        isApproved || hasMeetupSet
-          ? `
-        <div class="cf-meetup-box">
-          <h4><i class="fa-solid fa-calendar-check"></i> Agreed Meetup Address &amp; Time</h4>
-          ${
-            !isLocked
-              ? `
-            <div class="cf-meetup-grid">
-              <input
-                type="text"
-                id="cfMeetupAddressInput"
-                class="cf-input"
-                value="${claim.meetupPlan?.address || ''}"
-                placeholder="Meetup address (e.g. SEU Main Gate / Library Lobby)"
-              />
-              <input
-                type="datetime-local"
-                id="cfMeetupTimeInput"
-                class="cf-input"
-                value="${meetupTimeVal}"
-              />
-            </div>
-            <button type="button" class="cf-save-meetup-btn" id="cfSaveMeetupBtn">
-              <i class="fa-solid fa-clock"></i> ${
-                hasMeetupSet ? 'Update Meetup & Email' : 'Save Meetup Time & Enable Reminder'
-              }
-            </button>
-          `
-              : `
-            <p class="item-meta">
-              <strong>Address:</strong> ${claim.meetupPlan?.address || 'N/A'} •
-              <strong>Time:</strong> ${
-                claim.meetupPlan?.meetupTime
-                  ? new Date(claim.meetupPlan.meetupTime).toLocaleString()
-                  : 'N/A'
-              }
-            </p>
-          `
-          }
-        </div>
-      `
-          : ''
-      }
-
-      <div class="cf-chat-box">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-          <h4 style="margin:0;"><i class="fa-regular fa-comments"></i> Conversation</h4>
+      <div class="cf-chat-box cf-chat-box-expanded">
+        <div class="cf-chat-toolbar">
+          <h4><i class="fa-regular fa-comments"></i> Conversation</h4>
           <button type="button" id="cfRefreshChatBtn" class="cf-mini-tool-btn">
             <i class="fa-solid fa-rotate"></i> Sync Seen Status
           </button>
         </div>
 
-        <div class="cf-chat-thread" id="cfChatThread">
-          ${renderConversationHtml(claim, meId)}
+        <div class="cf-chat-thread cf-chat-thread-lg" id="cfChatThread">
+          ${renderConversationHtml(claim, meId, peerAvatar)}
         </div>
 
         ${
@@ -718,17 +1011,21 @@ window.CampusFindClaims = (() => {
               </button>
             </div>
 
-            <form class="cf-chat-form" id="cfChatForm">
-              <button type="button" class="cf-plus-trigger" id="cfPlusToggleBtn" aria-label="Attach photo or location">
+            <form class="cf-chat-form-modern" id="cfChatForm">
+              <button type="button" class="cf-plus-circle-btn" id="cfPlusToggleBtn" aria-label="Attach photo or location">
                 <i class="fa-solid fa-plus"></i>
               </button>
-              <input
-                type="text"
-                id="cfChatInput"
-                class="cf-input"
-                placeholder="Type a message..."
-              />
-              <button type="submit" class="cf-btn-primary cf-chat-send">
+              <div class="cf-msg-input-pill">
+                <input
+                  type="text"
+                  id="cfChatInput"
+                  placeholder="Type a message..."
+                />
+                <label for="cfChatImgInput" class="cf-clip-btn" title="Attach photo">
+                  <i class="fa-solid fa-paperclip"></i>
+                </label>
+              </div>
+              <button type="submit" class="cf-send-circle-btn" aria-label="Send message">
                 <i class="fa-solid fa-paper-plane"></i>
               </button>
             </form>
@@ -793,7 +1090,14 @@ window.CampusFindClaims = (() => {
     const threadEl = document.getElementById('cfChatThread');
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
 
-    document.getElementById('cfToggleQaBtn')?.addEventListener('click', () => {
+    document.getElementById('cfToggleMeetupEditBtn')?.addEventListener('click', () => {
+      const drawer = document.getElementById('cfMeetupEditDrawer');
+      if (!drawer) return;
+      const isHidden = drawer.style.display === 'none' || !drawer.style.display;
+      drawer.style.display = isHidden ? 'flex' : 'none';
+    });
+
+    const toggleQaDropdown = () => {
       const qaBody = document.getElementById('cfQaDropdownBody');
       const chev = document.getElementById('cfQaChevron');
       const btn = document.getElementById('cfToggleQaBtn');
@@ -802,7 +1106,10 @@ window.CampusFindClaims = (() => {
       if (chev) {
         chev.className = opened ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
       }
-    });
+    };
+
+    document.getElementById('cfToggleQaBtn')?.addEventListener('click', toggleQaDropdown);
+    document.getElementById('cfQuickViewAnswerBtn')?.addEventListener('click', toggleQaDropdown);
 
     const plusBtn = document.getElementById('cfPlusToggleBtn');
     const plusMenu = document.getElementById('cfPlusMenu');
@@ -827,7 +1134,7 @@ window.CampusFindClaims = (() => {
       }
       claim = { ...claim, ...data.claim };
       if (threadEl) {
-        threadEl.innerHTML = renderConversationHtml(claim, meId);
+        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
         mountLocationMiniMaps();
         threadEl.scrollTop = threadEl.scrollHeight;
       }
@@ -842,7 +1149,7 @@ window.CampusFindClaims = (() => {
       const updated = await fetchFreshClaim();
       if (updated && threadEl) {
         claim = updated;
-        threadEl.innerHTML = renderConversationHtml(claim, meId);
+        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
         mountLocationMiniMaps();
       }
     }, 5000);
@@ -851,7 +1158,7 @@ window.CampusFindClaims = (() => {
       const updated = await fetchFreshClaim();
       if (updated && threadEl) {
         claim = updated;
-        threadEl.innerHTML = renderConversationHtml(claim, meId);
+        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
         mountLocationMiniMaps();
         threadEl.scrollTop = threadEl.scrollHeight;
         window.CfToast?.show('Messages & seen status synced', 'success');
@@ -1252,7 +1559,8 @@ window.CampusFindClaims = (() => {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
-      let claims = (data.success && data.claims) || [];
+      let claims = data.success && Array.isArray(data.claims) ? data.claims : [];
+      await hydratePublicAvatars(claims);
 
       if (roleFilter === 'claimant') {
         claims = claims.filter((c) => String(c.claimant?._id || c.claimant) === String(meId));

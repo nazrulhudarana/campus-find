@@ -1,46 +1,18 @@
-const fs = require('fs');
-const path = require('path');
-const nodemailer = require('nodemailer');
-
-const LOGO_PATH = path.join(__dirname, '..', 'uploads', 'logo.png');
-
-const createTransporter = () => {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    return null;
-  }
-
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS
-    }
-  });
-};
+const {
+  getMailConfig,
+  getTransporter,
+  getLogoAttachment,
+  hasBrandLogo,
+  renderEmailFooter
+} = require('./mailTransport');
 
 const getFromAddress = () => {
-  const senderEmail = process.env.SMTP_USER || 'nazrulhudarana@gmail.com';
-  return `"CampusFind" <${senderEmail}>`;
-};
-
-const getLogoAttachment = () => {
-  if (fs.existsSync(LOGO_PATH)) {
-    return [
-      {
-        filename: 'logo.png',
-        path: LOGO_PATH,
-        cid: 'campusfindlogo'
-      }
-    ];
-  }
-  return [];
+  const { user } = getMailConfig();
+  return `"CampusFind" <${user || 'nazrulhudarana@gmail.com'}>`;
 };
 
 const renderBrandHeader = (subtitle = 'Southeast University • Find • Claim • Reconnect') => {
-  const hasLogo = fs.existsSync(LOGO_PATH);
-  const brandVisual = hasLogo
+  const brandVisual = hasBrandLogo()
     ? `<img src="cid:campusfindlogo" alt="CampusFind" style="max-height:64px;max-width:240px;width:auto;object-fit:contain;border-radius:10px;display:inline-block;" />`
     : `<div style="font-size:26px;font-weight:900;letter-spacing:-0.4px;color:#ffffff;">Campus<span style="color:#fb923c;">Find</span></div>`;
 
@@ -50,42 +22,6 @@ const renderBrandHeader = (subtitle = 'Southeast University • Find • Claim �
         ${brandVisual}
         <div style="font-size:12px;opacity:0.9;margin-top:8px;letter-spacing:0.2px;">
           ${subtitle}
-        </div>
-      </td>
-    </tr>
-  `;
-};
-
-const renderEmailFooter = () => {
-  const iconStyle =
-    'display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:999px;background:#14112b;border:1px solid rgba(255,255,255,0.14);margin:0 5px;text-decoration:none;';
-
-  return `
-    <tr>
-      <td style="background:#07041c;padding:24px 20px;text-align:center;color:#cbd5e1;">
-        <div style="margin-bottom:14px;">
-          <a href="https://facebook.com" target="_blank" rel="noopener noreferrer" aria-label="Facebook" style="${iconStyle}">
-            <img src="https://cdn-icons-png.flaticon.com/512/733/733547.png" alt="Facebook" width="16" height="16" style="vertical-align:middle;border:0;" />
-          </a>
-          <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram" style="${iconStyle}">
-            <img src="https://cdn-icons-png.flaticon.com/512/2111/2111463.png" alt="Instagram" width="16" height="16" style="vertical-align:middle;border:0;" />
-          </a>
-          <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" style="${iconStyle}">
-            <img src="https://cdn-icons-png.flaticon.com/512/3536/3536505.png" alt="LinkedIn" width="16" height="16" style="vertical-align:middle;border:0;" />
-          </a>
-          <a href="https://github.com" target="_blank" rel="noopener noreferrer" aria-label="GitHub" style="${iconStyle}">
-            <img src="https://cdn-icons-png.flaticon.com/512/733/733553.png" alt="GitHub" width="16" height="16" style="vertical-align:middle;border:0;filter:invert(1);" />
-          </a>
-        </div>
-
-        <div style="font-size:13px;font-weight:800;color:#ffffff;margin-bottom:4px;">
-          CampusFind by <span style="color:#fb923c;">Nazrul Huda</span>
-        </div>
-        <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">
-          <a href="mailto:nazrulhudarana@gmail.com" style="color:#cbd5e1;text-decoration:none;">nazrulhudarana@gmail.com</a>
-        </div>
-        <div style="font-size:11px;color:#64748b;">
-          &copy; 2026 CampusFind • Southeast University (@seu.edu.bd)
         </div>
       </td>
     </tr>
@@ -263,7 +199,7 @@ const buildWelcomeManualHtml = ({ name, studentId, email, department, phone }) =
 };
 
 const sendOtpEmail = async ({ to, otp, purpose, name }) => {
-  const transporter = createTransporter();
+  const transporter = getTransporter({ useCache: false });
   const subject =
     purpose === 'signup'
       ? 'CampusFind — Account Verification Code'
@@ -291,7 +227,7 @@ const sendOtpEmail = async ({ to, otp, purpose, name }) => {
 };
 
 const sendWelcomeManualEmail = async ({ to, name, studentId, department, phone }) => {
-  const transporter = createTransporter();
+  const transporter = getTransporter({ useCache: false });
   const html = buildWelcomeManualHtml({ name, studentId, email: to, department, phone });
   const attachments = getLogoAttachment();
 

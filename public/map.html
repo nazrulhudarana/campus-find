@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campus Map — CampusFind (SEU)</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/css/shared/base.css" />
+  <link rel="stylesheet" href="/css/shared/modals.css" />
+  <link rel="stylesheet" href="/css/shared/shell.css" />
+  <link rel="stylesheet" href="/css/pages/map.css" />
+</head>
+<body>
+  <div id="pageContent">
+    <div class="fm-wrap">
+      <div class="fm-hero">
+        <div>
+          <h1><i class="fa-solid fa-map-location-dot"></i> Southeast University Campus Map</h1>
+          <p>Explore pinned Lost &amp; Found items across SEU campus spots and click any pin to inspect or claim.</p>
+        </div>
+        <a href="/" class="fm-back-btn">
+          <i class="fa-solid fa-arrow-left"></i> Dashboard
+        </a>
+      </div>
+
+      <div class="fm-toolbar">
+        <div class="fm-filter-pills" id="fmTypePills">
+          <button type="button" class="fm-pill active" data-type="all">
+            <i class="fa-solid fa-border-all"></i> All Pins
+          </button>
+          <button type="button" class="fm-pill" data-type="lost">
+            <i class="fa-solid fa-circle-exclamation"></i> Lost
+          </button>
+          <button type="button" class="fm-pill" data-type="found">
+            <i class="fa-solid fa-circle-check"></i> Found
+          </button>
+        </div>
+
+        <div class="fm-search-box">
+          <i class="fa-solid fa-magnifying-glass" style="color:#64748b;"></i>
+          <input type="text" id="fmSearchInput" placeholder="Search item or building..." />
+        </div>
+      </div>
+
+      <div class="fm-grid">
+        <div class="fm-map-card">
+          <div class="fm-spots-row" id="fmSpotsRow">
+            <button type="button" class="fm-spot-btn active" data-lat="23.7692668" data-lng="90.4049922">
+              <i class="fa-solid fa-building"></i> Main Building
+            </button>
+            <button type="button" class="fm-spot-btn" data-lat="23.7686111" data-lng="90.4043639">
+              <i class="fa-solid fa-building"></i> Textile Old Building
+            </button>
+            <button type="button" class="fm-spot-btn" data-lat="23.7696944" data-lng="90.4046667">
+              <i class="fa-solid fa-utensils"></i> Cafeteria
+            </button>
+            <button type="button" class="fm-spot-btn" data-lat="23.7691389" data-lng="90.4047222">
+              <i class="fa-solid fa-book"></i> Central Library
+            </button>
+            <button type="button" class="fm-spot-btn" data-lat="23.7690556" data-lng="90.4046111">
+              <i class="fa-solid fa-mosque"></i> Male Prayer Room
+            </button>
+            <button type="button" class="fm-spot-btn" data-lat="23.7691389" data-lng="90.40475">
+              <i class="fa-solid fa-book-medical"></i> Pharmacy Library
+            </button>
+          </div>
+
+          <div id="fullCampusMap" class="fm-leaflet-box"></div>
+        </div>
+
+        <aside class="fm-side-card">
+          <div class="fm-side-head">
+            <h2><i class="fa-solid fa-location-pin" style="color:#FF7900;"></i> Pinned Reports</h2>
+            <span class="fm-count-pill" id="fmItemCount">0</span>
+          </div>
+          <div id="fmItemsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Item Details Modal -->
+  <div class="cf-modal-backdrop" id="fmDetailModal">
+    <div class="cf-modal-card" style="max-width:520px;">
+      <div class="cf-modal-head">
+        <h3 id="fmDetailTitle">Item Details</h3>
+        <button type="button" class="cf-modal-close" id="fmDetailClose" aria-label="Close">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="cf-modal-body" id="fmDetailBody"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/shared/auth.js"></script>
+  <script src="/js/shared/api.js"></script>
+  <script src="/js/shared/toast.js"></script>
+  <script src="/js/shared/campus-map.js"></script>
+  <script src="/js/shared/shell.js"></script>
+  <script src="/js/shared/claims.js"></script>
+  <script src="/js/pages/map.js"></script>
+</body>
+</html>

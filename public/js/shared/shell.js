@@ -23,14 +23,14 @@ window.CampusFindShell = (() => {
   const navItems = [
     { key: 'home', label: 'Dashboard', icon: 'fa-house', href: '/' },
     { key: 'feed', label: 'Community Feed', icon: 'fa-newspaper', href: '/?view=feed' },
-    { key: 'search', label: 'Search Items', icon: 'fa-magnifying-glass', href: '/#search' },
+    { key: 'search', label: 'Search Items', icon: 'fa-magnifying-glass', href: '/?view=feed' },
     { key: 'report-lost', label: 'Report Lost', icon: 'fa-circle-exclamation', href: '/report-lost.html' },
     { key: 'report-found', label: 'Report Found', icon: 'fa-circle-check', href: '/report-found.html' },
-    { key: 'map', label: 'Campus Map', icon: 'fa-location-dot', href: '/#map' },
-    { key: 'reports', label: 'My Reports', icon: 'fa-file-lines', href: '/#reports' },
-    { key: 'claims', label: 'My Claims', icon: 'fa-hand-holding', href: '/#claims' },
-    { key: 'notifications', label: 'Notifications', icon: 'fa-bell', href: '/#notifications', badge: '3' },
-    { key: 'profile', label: 'Profile', icon: 'fa-user', href: '/#profile' }
+    { key: 'map', label: 'Campus Map', icon: 'fa-location-dot', href: '/map.html' },
+    { key: 'reports', label: 'My Reports', icon: 'fa-file-lines', href: '/?view=feed' },
+    { key: 'claims', label: 'My Claims', icon: 'fa-hand-holding', href: '/claims.html' },
+    { key: 'notifications', label: 'Notifications', icon: 'fa-bell', href: '/#dashboardNotifList', badge: '3' },
+    { key: 'profile', label: 'Profile', icon: 'fa-user', href: '/?view=profile' }
   ];
 
   const mount = (activeKey = 'home') => {
@@ -39,9 +39,11 @@ window.CampusFindShell = (() => {
     if (!existingMain) return;
 
     const user = getUser() || { name: 'Student', role: 'student' };
-    const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-      user.name || 'Student'
-    )}&background=1261D6&color=ffffff&size=128`;
+    const avatarUrl =
+      user.avatarUrl ||
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(
+        user.name || 'Student'
+      )}&background=1261D6&color=ffffff&size=128`;
 
     const root = document.createElement('div');
     root.className = 'cf-shell-root';
@@ -154,13 +156,13 @@ window.CampusFindShell = (() => {
         <button type="button" class="cf-bnav-btn ${activeKey === 'feed' ? 'active' : ''}" data-href="/?view=feed">
           <i class="fa-solid fa-newspaper"></i><span>Feed</span>
         </button>
-        <button type="button" class="cf-qr-fab" data-href="/#qr" aria-label="QR">
+        <button type="button" class="cf-qr-fab" data-href="/?view=feed" aria-label="QR">
           <i class="fa-solid fa-qrcode"></i>
         </button>
-        <button type="button" class="cf-bnav-btn" data-href="/#hero">
+        <button type="button" class="cf-bnav-btn" data-href="/?view=feed">
           <i class="fa-solid fa-trophy"></i><span>Hero</span>
         </button>
-        <button type="button" class="cf-bnav-btn" data-href="/#profile">
+        <button type="button" class="cf-bnav-btn ${activeKey === 'profile' ? 'active' : ''}" data-href="/?view=profile">
           <i class="fa-solid fa-user"></i><span>Profile</span>
         </button>
       </nav>
@@ -202,7 +204,7 @@ window.CampusFindShell = (() => {
       dd?.querySelectorAll('[data-action]').forEach((act) => {
         act.addEventListener('click', () => {
           if (act.dataset.action === 'logout') logout();
-          else window.location.href = '/#profile';
+          else window.location.href = '/?view=profile';
         });
       });
     };

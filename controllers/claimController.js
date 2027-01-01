@@ -1,91 +1,24 @@
-const fs = require('fs');
-const path = require('path');
 const Claim = require('../models/Claim');
 const Item = require('../models/Item');
 const User = require('../models/User');
+const { evaluateProofAnswers } = require('../services/matchingService');
+const { saveCompressedDataUrl } = require('../services/storageService');
+const { startMeetupReminderJob } = require('../services/meetupReminderService');
 const {
   sendMeetupScheduledEmail,
-  sendMeetupReminderEmail,
   sendHandoverCongratulationEmail
 } = require('../utils/handoverMailer');
+const {
+  validateMeetupInput,
+  validateStatusUpdateInput,
+  validateHandoverInput
+} = require('../validators/claimValidator');
 
-const tokenize = (str = '') =>
-  String(str)
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length > 1);
-
-const evaluateAnswers = (questions = [], submittedAnswers = []) => {
-  if (!Array.isArray(questions) || questions.length === 0) {
-    const score = submittedAnswers.length > 0 ? 50 : 0;
-    return {
-      score,
-      evaluated: submittedAnswers.map((a) => ({
-        question: a.question || 'Proof Question',
-        answer: a.answer || '',
-        expectedAnswer: '',
-        matched: false
-      }))
-    };
-  }
-
-  let matchedCount = 0;
-  const evaluated = questions.map((q, idx) => {
-    const sub =
-      submittedAnswers.find(
-        (s) => String(s.question || '').trim() === String(q.question || '').trim()
-      ) ||
-      submittedAnswers[idx] ||
-      {};
-    const given = String(sub.answer || '').trim();
-    const expected = String(q.expectedAnswer || '').trim();
-
-    const givenTokens = new Set(tokenize(given));
-    const expectedTokens = tokenize(expected);
-
-    let isMatched = false;
-    if (given && expected) {
-      if (given.toLowerCase() === expected.toLowerCase()) {
-        isMatched = true;
-      } else if (expectedTokens.length > 0) {
-        const hits = expectedTokens.filter((t) => givenTokens.has(t)).length;
-        isMatched = hits / expectedTokens.length >= 0.5;
-      }
-    }
-
-    if (isMatched) matchedCount += 1;
-
-    return {
-      question: q.question,
-      answer: given,
-      expectedAnswer: expected,
-      matched: isMatched
-    };
-  });
-
-  const score = Math.round((matchedCount / questions.length) * 100);
-  return { score, evaluated };
-};
-
-const saveCompressedDataUrl = (dataUrl) => {
-  const match = String(dataUrl || '').match(/^data:image\/(webp|jpeg|jpg|png);base64,(.+)$/i);
-  if (!match) return '';
-
-  const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-  const buffer = Buffer.from(match[2], 'base64');
-
-  if (buffer.length > 600 * 1024) {
-    throw new Error('Compressed image exceeds 600KB limit');
-  }
-
-  const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'chat');
-  fs.mkdirSync(uploadsDir, { recursive: true });
-
-  const filename = `chat-${Date.now()}-${Math.round(Math.random() * 1e6)}.${ext}`;
-  fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-  return `/uploads/chat/${filename}`;
-};
+const populateClaimById = (id) =>
+  Claim.findById(id)
+    .populate('item', 'title type locationName photos status')
+    .populate('claimant', 'name studentId department email phone')
+    .populate('founder', 'name studentId department email phone');
 
 const markMessagesDeliveredAndSeen = async (claims, viewerId) => {
   const uid = String(viewerId);
@@ -153,7 +86,7 @@ const createClaim = async (req, res) => {
         : [{ question: 'Describe a unique mark or detail on this item.', expectedAnswer: '' }];
 
     const safeAnswers = Array.isArray(answers) ? answers : [];
-    const { score, evaluated } = evaluateAnswers(questions, safeAnswers);
+    const { score, evaluated } = evaluateProofAnswers(questions, safeAnswers);
 
     const normalizedEvaluated = evaluated.map((ev) => ({
       ...ev,
@@ -187,11 +120,7 @@ const createClaim = async (req, res) => {
       await item.save();
     }
 
-    const populated = await Claim.findById(claim._id)
-      .populate('item', 'title type locationName photos status')
-      .populate('claimant', 'name studentId department email phone')
-      .populate('founder', 'name studentId department email phone');
-
+    const populated = await populateClaimById(claim._id);
     return res.status(201).json({ success: true, claim: populated });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });
@@ -339,7 +268,6 @@ const addClaimMessage = async (req, res) => {
 
 const setMeetupSchedule = async (req, res) => {
   try {
-    const { address, meetupTime } = req.body || {};
     const claim = await Claim.findById(req.params.id);
     if (!claim) {
       return res.status(404).json({ success: false, message: 'Claim not found' });
@@ -355,18 +283,14 @@ const setMeetupSchedule = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
-    const cleanAddress = String(address || '').trim();
-    const parsedTime = meetupTime ? new Date(meetupTime) : null;
-    if (!cleanAddress || !parsedTime || Number.isNaN(parsedTime.getTime())) {
-      return res.status(400).json({
-        success: false,
-        message: 'Both meetup address and valid date/time are required'
-      });
+    const { error, value } = validateMeetupInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     claim.meetupPlan = {
-      address: cleanAddress,
-      meetupTime: parsedTime,
+      address: value.cleanAddress,
+      meetupTime: value.parsedTime,
       reminderSent: false,
       reminderEmailSent: false,
       updatedBy: req.user._id
@@ -376,7 +300,7 @@ const setMeetupSchedule = async (req, res) => {
       sender: req.user._id,
       senderName: 'Handover Schedule',
       messageType: 'system',
-      text: `Meetup set at "${cleanAddress}" on ${parsedTime.toLocaleString([], {
+      text: `Meetup set at "${value.cleanAddress}" on ${value.parsedTime.toLocaleString([], {
         dateStyle: 'medium',
         timeStyle: 'short'
       })}. Confirmation email sent & a reminder email will arrive 15 minutes before.`,
@@ -386,10 +310,7 @@ const setMeetupSchedule = async (req, res) => {
 
     await claim.save();
 
-    const populated = await Claim.findById(claim._id)
-      .populate('item', 'title type locationName photos status')
-      .populate('claimant', 'name studentId department email phone')
-      .populate('founder', 'name studentId department email phone');
+    const populated = await populateClaimById(claim._id);
 
     let mailResult = { sent: false, reason: 'SMTP not configured' };
     try {
@@ -411,9 +332,9 @@ const setMeetupSchedule = async (req, res) => {
 
 const updateClaimStatus = async (req, res) => {
   try {
-    const { status, reason = '' } = req.body || {};
-    if (!['conversation', 'approved', 'rejected'].includes(status)) {
-      return res.status(400).json({ success: false, message: 'Invalid claim status' });
+    const { error, value } = validateStatusUpdateInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     const claim = await Claim.findById(req.params.id);
@@ -428,7 +349,7 @@ const updateClaimStatus = async (req, res) => {
         .json({ success: false, message: 'Only the founder can approve or reject a claim' });
     }
 
-    if (status === 'approved') {
+    if (value.status === 'approved') {
       if (claim.status === 'approved') {
         return res.status(400).json({
           success: false,
@@ -450,17 +371,9 @@ const updateClaimStatus = async (req, res) => {
       }
     }
 
-    const cleanReason = String(reason || '').trim();
-    if (status === 'rejected' && cleanReason.length < 3) {
-      return res.status(400).json({
-        success: false,
-        message: 'A clear rejection reason is required before rejecting a claim.'
-      });
-    }
-
-    claim.status = status;
-    if (status === 'rejected') {
-      claim.rejectionReason = cleanReason;
+    claim.status = value.status;
+    if (value.status === 'rejected') {
+      claim.rejectionReason = value.cleanReason;
     }
 
     claim.messages.push({
@@ -468,18 +381,18 @@ const updateClaimStatus = async (req, res) => {
       senderName: 'System',
       messageType: 'system',
       text:
-        status === 'approved'
+        value.status === 'approved'
           ? 'Claim approved! Set a meetup address and time below to proceed to handover.'
-          : status === 'rejected'
-          ? `Claim rejected. Reason: ${cleanReason}`
-          : `Claim status updated to ${status}.`,
+          : value.status === 'rejected'
+          ? `Claim rejected. Reason: ${value.cleanReason}`
+          : `Claim status updated to ${value.status}.`,
       deliveryStatus: 'delivered',
       deliveredAt: new Date()
     });
     await claim.save();
 
     const item = await Item.findById(claim.item);
-    if (item && status === 'approved') {
+    if (item && value.status === 'approved') {
       item.status = 'verified';
       await item.save();
     }
@@ -492,18 +405,7 @@ const updateClaimStatus = async (req, res) => {
 
 const completeHandover = async (req, res) => {
   try {
-    const {
-      compressedPhoto = '',
-      capturedViaCamera = false,
-      confirmedRealPerson = false,
-      notes = ''
-    } = req.body || {};
-
-    const claim = await Claim.findById(req.params.id)
-      .populate('item', 'title type locationName photos status')
-      .populate('claimant', 'name studentId department email phone')
-      .populate('founder', 'name studentId department email phone');
-
+    const claim = await populateClaimById(req.params.id);
     if (!claim) {
       return res.status(404).json({ success: false, message: 'Claim not found' });
     }
@@ -515,21 +417,12 @@ const completeHandover = async (req, res) => {
         .json({ success: false, message: 'Only the founder can finalize handover proof' });
     }
 
-    if (!compressedPhoto || !capturedViaCamera) {
-      return res.status(400).json({
-        success: false,
-        message: 'Live camera photo capture is mandatory before completing handover.'
-      });
+    const { error, value } = validateHandoverInput(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
-    if (!confirmedRealPerson) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please confirm that you are handing over to the real person from the chat.'
-      });
-    }
-
-    const photoUrl = saveCompressedDataUrl(compressedPhoto);
+    const photoUrl = saveCompressedDataUrl(value.compressedPhoto);
     const completedAt = new Date();
 
     claim.handoverProof = {
@@ -538,7 +431,7 @@ const completeHandover = async (req, res) => {
       confirmedRealPerson: true,
       recipientName: claim.claimant?.name || 'Verified Claimant',
       recipientStudentId: claim.claimant?.studentId || '',
-      notes: String(notes || '').trim(),
+      notes: value.notes,
       completedAt
     };
     claim.status = 'resolved';
@@ -580,65 +473,6 @@ const completeHandover = async (req, res) => {
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
-};
-
-const processDueMeetupReminders = async () => {
-  const now = new Date();
-  const nowMs = now.getTime();
-  const fifteenMinMs = 15 * 60 * 1000;
-
-  const dueClaims = await Claim.find({
-    status: 'approved',
-    chatLocked: { $ne: true },
-    'meetupPlan.meetupTime': { $ne: null },
-    'meetupPlan.reminderEmailSent': { $ne: true }
-  })
-    .populate('item', 'title type locationName photos status')
-    .populate('claimant', 'name studentId department email phone')
-    .populate('founder', 'name studentId department email phone');
-
-  for (const claim of dueClaims) {
-    const targetMs = new Date(claim.meetupPlan.meetupTime).getTime();
-    if (Number.isNaN(targetMs)) continue;
-
-    const diffMs = targetMs - nowMs;
-    if (diffMs > 0 && diffMs <= fifteenMinMs) {
-      try {
-        await sendMeetupReminderEmail({
-          claim,
-          item: claim.item,
-          founder: claim.founder,
-          claimant: claim.claimant
-        });
-      } catch (mailErr) {
-        console.error('15-min reminder mail error:', mailErr.message);
-      }
-
-      claim.meetupPlan.reminderEmailSent = true;
-      claim.meetupPlan.reminderSent = true;
-      claim.messages.push({
-        sender: claim.founder?._id || claim.founder,
-        senderName: '15-Min Reminder',
-        messageType: 'reminder',
-        text: `15-minute reminder email sent for meetup at "${claim.meetupPlan.address || 'Campus Spot'}" (${new Date(
-          claim.meetupPlan.meetupTime
-        ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
-        deliveryStatus: 'delivered',
-        deliveredAt: now
-      });
-
-      await claim.save();
-    }
-  }
-};
-
-let reminderIntervalHandle = null;
-const startMeetupReminderJob = () => {
-  if (reminderIntervalHandle) return;
-  processDueMeetupReminders().catch(() => {});
-  reminderIntervalHandle = setInterval(() => {
-    processDueMeetupReminders().catch(() => {});
-  }, 60 * 1000);
 };
 
 module.exports = {

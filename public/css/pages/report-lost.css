@@ -1,0 +1,33 @@
+.rep-banner {
+  background: linear-gradient(135deg, #082B59 0%, #1261D6 100%);
+}
+
+.rep-badge {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rep-banner p {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.rep-banner-icon {
+  background: rgba(255, 255, 255, 0.16);
+  color: #93c5fd;
+}
+
+.spot-chip {
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #1261D6;
+}
+
+.spot-chip:hover {
+  background: #1261D6;
+  color: #FFFFFF;
+}
+
+.tip-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+}

@@ -6,155 +6,11 @@
   <title>Report Lost Item — CampusFind (SEU)</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="/css/base.css" />
-  <link rel="stylesheet" href="/css/modals.css" />
-  <link rel="stylesheet" href="/css/shell.css" />
-  <style>
-    .rep-container {
-      max-width: 1120px;
-      margin: 20px auto 32px;
-      padding: 0 16px;
-    }
-
-    .rep-banner {
-      background: linear-gradient(135deg, #082B59 0%, #1261D6 100%);
-      color: #FFFFFF;
-      border-radius: 20px;
-      padding: 20px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 18px;
-      box-shadow: 0 12px 28px rgba(8, 43, 89, 0.14);
-    }
-
-    .rep-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(255, 255, 255, 0.16);
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 800;
-      margin-bottom: 8px;
-    }
-
-    .rep-banner h1 {
-      font-size: clamp(21px, 2.8vw, 28px);
-      font-weight: 900;
-      margin: 0 0 6px;
-    }
-
-    .rep-banner p {
-      font-size: 13.5px;
-      color: rgba(255, 255, 255, 0.88);
-      max-width: 600px;
-    }
-
-    .rep-banner-icon {
-      width: 60px;
-      height: 60px;
-      border-radius: 16px;
-      background: rgba(255, 255, 255, 0.16);
-      display: grid;
-      place-items: center;
-      font-size: 26px;
-      color: #93c5fd;
-      flex-shrink: 0;
-    }
-
-    .rep-grid {
-      display: grid;
-      grid-template-columns: 1.25fr 0.95fr;
-      gap: 18px;
-      align-items: start;
-    }
-
-    .rep-card {
-      background: #FFFFFF;
-      border-radius: 18px;
-      padding: 20px;
-      box-shadow: 0 8px 24px rgba(8, 43, 89, 0.06);
-    }
-
-    .rep-card h2 {
-      font-size: 16.5px;
-      font-weight: 800;
-      color: #082B59;
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .rep-map-box {
-      height: 265px;
-      width: 100%;
-      border-radius: 14px;
-      border: 1px solid #e2e8f0;
-      margin-bottom: 12px;
-      z-index: 1;
-    }
-
-    .spot-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 12px;
-    }
-
-    .spot-chip {
-      border: 1px solid #dbeafe;
-      background: #eff6ff;
-      color: #1261D6;
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .spot-chip:hover {
-      background: #1261D6;
-      color: #FFFFFF;
-    }
-
-    .photo-preview-row {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-top: 10px;
-    }
-
-    .photo-preview-row img {
-      width: 76px;
-      height: 76px;
-      border-radius: 12px;
-      object-fit: cover;
-      border: 1px solid #cbd5e1;
-    }
-
-    .tip-box {
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-      border-radius: 14px;
-      padding: 13px 14px;
-      font-size: 12.5px;
-      color: #1e3a8a;
-      line-height: 1.55;
-    }
-
-    @media (max-width: 840px) {
-      .rep-grid {
-        grid-template-columns: 1fr;
-      }
-      .rep-banner-icon {
-        display: none;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/shared/base.css" />
+  <link rel="stylesheet" href="/css/shared/modals.css" />
+  <link rel="stylesheet" href="/css/shared/shell.css" />
+  <link rel="stylesheet" href="/css/shared/report-layout.css" />
+  <link rel="stylesheet" href="/css/pages/report-lost.css" />
 </head>
 <body>
   <div id="pageContent">
@@ -202,8 +58,15 @@
 
           <div class="cf-row-2">
             <div class="cf-form-group">
-              <label>Building / Zone *</label>
-              <input class="cf-input" id="lostBuilding" required placeholder="e.g. SEU Academic Building" />
+              <label>Campus Building / Area *</label>
+              <select class="cf-input" id="lostBuilding" required>
+                <option value="Main Building">Main Building</option>
+                <option value="Textile Old Building">Textile Old Building</option>
+                <option value="Cafeteria">Cafeteria</option>
+                <option value="Central Library">Central Library</option>
+                <option value="Male Prayer Room">Male Prayer Room</option>
+                <option value="Pharmacy Library">Pharmacy Library</option>
+              </select>
             </div>
             <div class="cf-form-group">
               <label>Floor</label>
@@ -252,25 +115,39 @@
         <div class="rep-card">
           <h2><i class="fa-solid fa-location-dot" style="color:#FF7900;"></i> Pin Last Seen Spot</h2>
           <div class="spot-chips">
-            <button type="button" class="spot-chip" data-name="SEU Academic Building" data-lat="23.7689" data-lng="90.4067">Academic Building</button>
-            <button type="button" class="spot-chip" data-name="Central Library" data-lat="23.7692" data-lng="90.4071">Central Library</button>
-            <button type="button" class="spot-chip" data-name="Campus Cafeteria" data-lat="23.7686" data-lng="90.4063">Cafeteria</button>
-            <button type="button" class="spot-chip" data-name="Main Gate & Security Desk" data-lat="23.7684" data-lng="90.4069">Main Gate</button>
+            <button type="button" class="spot-chip" data-name="Main Building" data-lat="23.7692668" data-lng="90.4049922">
+              <i class="fa-solid fa-building"></i> Main Building
+            </button>
+            <button type="button" class="spot-chip" data-name="Textile Old Building" data-lat="23.7686111" data-lng="90.4043639">
+              <i class="fa-solid fa-building"></i> Textile Old Building
+            </button>
+            <button type="button" class="spot-chip" data-name="Cafeteria" data-lat="23.7696944" data-lng="90.4046667">
+              <i class="fa-solid fa-utensils"></i> Cafeteria
+            </button>
+            <button type="button" class="spot-chip" data-name="Central Library" data-lat="23.7691389" data-lng="90.4047222">
+              <i class="fa-solid fa-book"></i> Central Library
+            </button>
+            <button type="button" class="spot-chip" data-name="Male Prayer Room" data-lat="23.7690556" data-lng="90.4046111">
+              <i class="fa-solid fa-mosque"></i> Male Prayer Room
+            </button>
+            <button type="button" class="spot-chip" data-name="Pharmacy Library" data-lat="23.7691389" data-lng="90.40475">
+              <i class="fa-solid fa-book-medical"></i> Pharmacy Library
+            </button>
           </div>
 
           <div id="lostMapPicker" class="rep-map-box"></div>
 
           <div class="cf-form-group">
             <label>Pinned Location Label</label>
-            <input class="cf-input" id="lostLocationLabel" value="SEU Academic Building" required />
+            <input class="cf-input" id="lostLocationLabel" value="Main Building" required />
           </div>
 
-          <input type="hidden" id="lostLat" value="23.7689" />
-          <input type="hidden" id="lostLng" value="90.4067" />
+          <input type="hidden" id="lostLat" value="23.7692668" />
+          <input type="hidden" id="lostLng" value="90.4049922" />
 
           <div class="tip-box">
-            <strong><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Match Active:</strong>
-            Once submitted, CampusFind compares your report against all found items by category, building, and keywords.
+            <strong><i class="fa-solid fa-wand-magic-sparkles"></i> Campus Spots:</strong>
+            Choose any SEU spot chip or drag/click the map to mark where you last had the item.
           </div>
         </div>
       </form>
@@ -278,147 +155,11 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/js/toast.js"></script>
-  <script src="/js/shell.js"></script>
-  <script>
-    window.CampusFindShell?.mount('report-lost');
-
-    const TOKEN_KEY = 'campusfind_token';
-    const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      window.location.href = '/auth.html?mode=login';
-    }
-
-    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-    document.getElementById('lostDate').value = nowLocal;
-
-    const map = L.map('lostMapPicker').setView([23.7689, 90.4067], 17);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(map);
-
-    const marker = L.marker([23.7689, 90.4067], { draggable: true }).addTo(map);
-
-    const setSpot = (lat, lng, label) => {
-      document.getElementById('lostLat').value = lat;
-      document.getElementById('lostLng').value = lng;
-      if (label) {
-        document.getElementById('lostLocationLabel').value = label;
-        if (!document.getElementById('lostBuilding').value) {
-          document.getElementById('lostBuilding').value = label;
-        }
-      }
-      marker.setLatLng([lat, lng]);
-      map.setView([lat, lng], 18);
-    };
-
-    map.on('click', (e) => {
-      setSpot(e.latlng.lat.toFixed(6), e.latlng.lng.toFixed(6));
-    });
-
-    marker.on('dragend', () => {
-      const pos = marker.getLatLng();
-      document.getElementById('lostLat').value = pos.lat.toFixed(6);
-      document.getElementById('lostLng').value = pos.lng.toFixed(6);
-    });
-
-    document.querySelectorAll('.spot-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        setSpot(Number(chip.dataset.lat), Number(chip.dataset.lng), chip.dataset.name);
-      });
-    });
-
-    document.getElementById('lostPhotos').addEventListener('change', (e) => {
-      const preview = document.getElementById('lostPhotoPreview');
-      preview.innerHTML = '';
-      Array.from(e.target.files || [])
-        .slice(0, 3)
-        .forEach((file) => {
-          const img = document.createElement('img');
-          img.src = URL.createObjectURL(file);
-          preview.appendChild(img);
-        });
-    });
-
-    document.getElementById('reportLostForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById('submitLostBtn');
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Submitting...';
-
-      try {
-        const fd = new FormData();
-        const buildingVal = document.getElementById('lostBuilding').value.trim();
-        const floorVal = document.getElementById('lostFloor').value.trim();
-        const roomVal = document.getElementById('lostRoom').value.trim();
-        const rangeVal = document.getElementById('lostRoomRange').value.trim();
-        const exactTimeVal = document.getElementById('lostExactTime').value.trim();
-        const labelVal =
-          document.getElementById('lostLocationLabel').value.trim() || buildingVal || 'SEU Campus';
-
-        const locParts = [
-          labelVal,
-          floorVal,
-          roomVal || (rangeVal ? `Expected: ${rangeVal}` : '')
-        ].filter(Boolean);
-        const fullLoc = locParts.join(' • ');
-
-        const baseDesc = document.getElementById('lostDesc').value.trim();
-        const extraDetails = [
-          rangeVal && !roomVal ? `Expected Room Range: ${rangeVal}` : '',
-          exactTimeVal ? `Lost Time: ${exactTimeVal}` : ''
-        ].filter(Boolean);
-        const fullDesc = extraDetails.length
-          ? `${baseDesc} (${extraDetails.join(' | ')})`
-          : baseDesc;
-
-        const latVal = document.getElementById('lostLat').value || '23.7689';
-        const lngVal = document.getElementById('lostLng').value || '90.4067';
-
-        fd.append('type', 'lost');
-        fd.append('title', document.getElementById('lostTitle').value.trim());
-        fd.append('category', document.getElementById('lostCategory').value);
-        fd.append('eventDate', document.getElementById('lostDate').value);
-        fd.append('locationName', fullLoc);
-        fd.append('coordinates.lat', latVal);
-        fd.append('coordinates.lng', lngVal);
-        fd.append('description', fullDesc);
-
-        Array.from(document.getElementById('lostPhotos').files || [])
-          .slice(0, 3)
-          .forEach((file) => fd.append('photos', file));
-
-        const res = await fetch('/api/items', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + token },
-          body: fd
-        });
-        const data = await res.json();
-
-        if (!data.success) {
-          window.CfToast.show(data.message || 'Could not submit lost report', 'error');
-          return;
-        }
-
-        const matchCount = Array.isArray(data.matches) ? data.matches.length : 0;
-        window.CfToast.show(
-          matchCount > 0
-            ? `Lost report posted! ${matchCount} potential match(es) found!`
-            : 'Lost report posted successfully!',
-          'success'
-        );
-        setTimeout(() => {
-          window.location.href = '/';
-        }, 700);
-      } catch (_) {
-        window.CfToast.show('Network error submitting report', 'error');
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Submit Lost Report';
-      }
-    });
-  </script>
+  <script src="/js/shared/auth.js"></script>
+  <script src="/js/shared/api.js"></script>
+  <script src="/js/shared/toast.js"></script>
+  <script src="/js/shared/campus-map.js"></script>
+  <script src="/js/shared/shell.js"></script>
+  <script src="/js/pages/report-lost.js"></script>
 </body>
 </html>
