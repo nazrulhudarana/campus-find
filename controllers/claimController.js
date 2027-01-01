@@ -18,8 +18,29 @@ const {
 const populateClaimById = (id) =>
   Claim.findById(id)
     .populate('item', 'title type locationName photos status')
-    .populate('claimant', 'name studentId department email phone')
-    .populate('founder', 'name studentId department email phone');
+    .populate('claimant', 'name studentId department email phone avatarUrl')
+    .populate('founder', 'name studentId department email phone avatarUrl');
+
+const markClaimMessagesDelivered = async (claims, viewerId) => {
+  const uid = String(viewerId);
+  const now = new Date();
+
+  for (const claim of claims) {
+    let changed = false;
+    for (const msg of claim.messages || []) {
+      if (String(msg.sender) !== uid && !msg.deliveredAt) {
+        msg.deliveredAt = now;
+        if (msg.deliveryStatus === 'sent') {
+          msg.deliveryStatus = 'delivered';
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      await claim.save();
+    }
+  }
+};
 
 const markMessagesDeliveredAndSeen = async (claims, viewerId) => {
   const uid = String(viewerId);
@@ -148,15 +169,44 @@ const getMyClaims = async (req, res) => {
       $or: [{ founder: uid }, { claimant: uid }]
     })
       .populate('item', 'title type locationName photos status')
-      .populate('claimant', 'name studentId department email phone')
-      .populate('founder', 'name studentId department email phone')
+      .populate('claimant', 'name studentId department email phone avatarUrl')
+      .populate('founder', 'name studentId department email phone avatarUrl')
       .sort({ updatedAt: -1 });
 
-    if (req.query.markSeen !== 'false') {
+    if (String(req.query.markSeen || '').toLowerCase() === 'true') {
       await markMessagesDeliveredAndSeen(claims, uid);
+    } else {
+      await markClaimMessagesDelivered(claims, uid);
     }
 
     res.json({ success: true, claims });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const getClaimById = async (req, res) => {
+  try {
+    const claim = await populateClaimById(req.params.id);
+    if (!claim) {
+      return res.status(404).json({ success: false, message: 'Claim not found' });
+    }
+
+    const uid = String(req.user._id);
+    const isParticipant =
+      uid === String(claim.founder?._id || claim.founder) ||
+      uid === String(claim.claimant?._id || claim.claimant);
+    const isStaff = ['admin', 'security'].includes(req.user.role);
+
+    if (!isParticipant && !isStaff) {
+      return res.status(403).json({ success: false, message: 'Not part of this claim conversation' });
+    }
+
+    if (isParticipant && String(req.query.markSeen || '').toLowerCase() !== 'false') {
+      await markMessagesDeliveredAndSeen([claim], uid);
+    }
+
+    res.json({ success: true, claim });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -605,6 +655,7 @@ const completeHandover = async (req, res) => {
 module.exports = {
   createClaim,
   getMyClaims,
+  getClaimById,
   addClaimMessage,
   setMeetupSchedule,
   updateClaimStatus,

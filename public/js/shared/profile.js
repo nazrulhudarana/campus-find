@@ -37,6 +37,15 @@ window.CampusFindProfile = (() => {
     return 'Full Name';
   };
 
+  const esc = (value = '') =>
+    window.CampusFindSession?.escapeHtml
+      ? window.CampusFindSession.escapeHtml(value)
+      : String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
   const renderProfileView = async (containerId = 'cfProfileMount') => {
     const mount = document.getElementById(containerId);
     if (!mount) return;
@@ -91,12 +100,12 @@ window.CampusFindProfile = (() => {
             </div>
 
             <div class="cf-fb-identity">
-              <h2>${user.name}</h2>
-              <p>${user.studentId || 'SEU ID'} • ${user.department || 'Department not set'}</p>
+              <h2>${esc(user.name)}</h2>
+              <p>${esc(user.studentId || 'SEU ID')} • ${esc(user.department || 'Department not set')}</p>
               <div class="cf-fb-meta-pills">
-                <span><i class="fa-solid fa-layer-group"></i> Batch: ${user.batch || 'Not set'}</span>
-                <span><i class="fa-solid fa-cake-candles"></i> DOB: ${user.dateOfBirth || 'Not set'}</span>
-                <span><i class="fa-solid fa-star"></i> ${stats.heroPoints ?? 0} Hero Pts</span>
+                <span><i class="fa-solid fa-layer-group"></i> Batch: ${esc(user.batch || 'Not set')}</span>
+                <span><i class="fa-solid fa-cake-candles"></i> DOB: ${esc(user.dateOfBirth || 'Not set')}</span>
+                <span><i class="fa-solid fa-star"></i> ${Number(stats.heroPoints ?? 0)} Hero Pts</span>
               </div>
             </div>
           </div>
@@ -284,16 +293,16 @@ window.CampusFindProfile = (() => {
                         (r) => `
                     <div class="cf-req-item">
                       <div>
-                        <strong>${formatFieldLabel(r.field)}:</strong> ${r.currentValue || '—'} &rarr; <strong>${
+                        <strong>${formatFieldLabel(r.field)}:</strong> ${esc(r.currentValue || '—')} &rarr; <strong>${esc(
                           r.requestedValue
-                        }</strong>
+                        )}</strong>
                         <small>Submitted ${
                           r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''
-                        }${r.adminNote ? ` • Note: ${r.adminNote}` : ''}</small>
+                        }${r.adminNote ? ` • Note: ${esc(r.adminNote)}` : ''}</small>
                       </div>
-                      <span class="cf-status-tag status-${r.status || 'pending'}">${(
-                          r.status || 'pending'
-                        ).toUpperCase()}</span>
+                      <span class="cf-status-tag status-${esc(r.status || 'pending')}">${esc(
+                          (r.status || 'pending').toUpperCase()
+                        )}</span>
                     </div>
                   `
                       )

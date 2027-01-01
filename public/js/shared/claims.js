@@ -10,6 +10,71 @@ window.CampusFindClaims = (() => {
   const publicAvatarByName = new Map();
   const publicAvatarByEmail = new Map();
 
+  const esc = (value = '') => {
+    if (window.CampusFindSession?.escapeHtml) {
+      return window.CampusFindSession.escapeHtml(value);
+    }
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const buildMessagesSignature = (msgs = []) =>
+    (Array.isArray(msgs) ? msgs : [])
+      .map(
+        (m) =>
+          `${m._id || ''}|${m.deliveryStatus || ''}|${m.text || ''}|${m.imageUrl || ''}|${
+            m.location?.lat ?? ''
+          },${m.location?.lng ?? ''},${m.location?.liveActive ?? ''},${m.location?.updatedAt ?? ''}`
+      )
+      .join(';;');
+
+  const buildMessageStructureSignature = (msgs = []) =>
+    (Array.isArray(msgs) ? msgs : [])
+      .map(
+        (m) =>
+          `${m._id || ''}|${m.deliveryStatus || ''}|${m.text || ''}|${m.imageUrl || ''}|${
+            m.location?.liveActive ?? ''
+          }`
+      )
+      .join(';;');
+
+  const updateLiveLocationMapsInPlace = (msgs = []) => {
+    (Array.isArray(msgs) ? msgs : []).forEach((m, idx) => {
+      if (m.messageType !== 'live_location' || !m.location) return;
+      const lat = Number(m.location.lat);
+      const lng = Number(m.location.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      const mapDomId = `cfMiniMap_${m._id || idx}`;
+      const entry = renderedMiniMaps.get(mapDomId);
+      if (entry?.map && entry?.marker) {
+        entry.marker.setLatLng([lat, lng]);
+        entry.map.panTo([lat, lng], { animate: false });
+      }
+      const mapEl = document.getElementById(mapDomId);
+      const locCard = mapEl?.closest('.cf-loc-card');
+      const coordsSmall = locCard?.querySelector('small');
+      if (coordsSmall) {
+        const upd = m.location.updatedAt
+          ? new Date(m.location.updatedAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit'
+            })
+          : '';
+        coordsSmall.textContent = `Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}${upd ? ` • ${upd}` : ''}`;
+      }
+      const linkEl = locCard?.querySelector('.cf-map-link');
+      if (linkEl) {
+        linkEl.href = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+      }
+    });
+  };
+
   const isMobileViewport = () => window.innerWidth <= 768;
 
   const getToken = () =>
@@ -80,24 +145,6 @@ window.CampusFindClaims = (() => {
         registerPublicAvatar(it?.owner);
         registerPublicAvatar(it?.user);
       });
-
-      const endpoints = ['/api/users/public', '/api/avatars', '/api/users'];
-      for (const ep of endpoints) {
-        try {
-          const res = await fetch(ep);
-          if (!res.ok) continue;
-          const payload = await res.json();
-          const list = Array.isArray(payload?.users)
-            ? payload.users
-            : Array.isArray(payload?.avatars)
-            ? payload.avatars
-            : Array.isArray(payload)
-            ? payload
-            : [];
-          list.forEach((u) => registerPublicAvatar(u));
-          if (list.length > 0) break;
-        } catch (_) {}
-      }
     } catch (_) {}
   };
 
@@ -232,9 +279,9 @@ window.CampusFindClaims = (() => {
   };
 
   const destroyMiniMaps = () => {
-    renderedMiniMaps.forEach((mapInst) => {
+    renderedMiniMaps.forEach((entry) => {
       try {
-        mapInst.remove();
+        (entry?.map || entry).remove();
       } catch (_) {}
     });
     renderedMiniMaps.clear();
@@ -607,7 +654,7 @@ window.CampusFindClaims = (() => {
             ${datePillHtml}
             <div class="cf-chat-info-card ${isRem ? 'reminder' : ''}">
               <span class="cf-info-badge"><i class="fa-solid ${isRem ? 'fa-bell' : 'fa-circle-info'}"></i></span>
-              <span>${m.text}</span>
+              <span>${esc(m.text)}</span>
             </div>
           `;
         }
@@ -653,7 +700,7 @@ window.CampusFindClaims = (() => {
             <div class="cf-loc-card ${isLive ? 'live' : ''}">
               <div class="cf-loc-head">
                 <i class="fa-solid ${isLive ? 'fa-satellite-dish' : 'fa-location-dot'}"></i>
-                <strong>${m.location.label || (isLive ? 'Live Location' : 'Current Location')}</strong>
+                <strong>${esc(m.location.label || (isLive ? 'Live Location' : 'Current Location'))}</strong>
                 ${
                   isLive
                     ? `<span class="cf-live-badge ${isActive ? 'on' : 'off'}">${
@@ -681,7 +728,7 @@ window.CampusFindClaims = (() => {
             ${datePillHtml}
             <div class="cf-msg-row mine">
               <div class="cf-msg-bubble mine">
-                ${m.text ? `<p class="cf-msg-text">${m.text}</p>` : ''}
+                ${m.text ? `<p class="cf-msg-text">${esc(m.text)}</p>` : ''}
                 ${mediaHtml}
                 ${locHtml}
                 <div class="cf-msg-footer">
@@ -696,9 +743,9 @@ window.CampusFindClaims = (() => {
         return `
           ${datePillHtml}
           <div class="cf-msg-row theirs">
-            ${renderAvatarImgHtml(senderPic, senderLabel, 'cf-msg-peer-avatar')}
+            ${renderAvatarImgHtml(senderPic, esc(senderLabel), 'cf-msg-peer-avatar')}
             <div class="cf-msg-bubble theirs">
-              ${m.text ? `<p class="cf-msg-text">${m.text}</p>` : ''}
+              ${m.text ? `<p class="cf-msg-text">${esc(m.text)}</p>` : ''}
               ${mediaHtml}
               ${locHtml}
               <div class="cf-msg-footer">
@@ -730,8 +777,8 @@ window.CampusFindClaims = (() => {
         window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19
         }).addTo(mapInst);
-        window.L.marker([lat, lng]).addTo(mapInst);
-        renderedMiniMaps.set(el.id, mapInst);
+        const markerInst = window.L.marker([lat, lng]).addTo(mapInst);
+        renderedMiniMaps.set(el.id, { map: mapInst, marker: markerInst });
         setTimeout(() => {
           try {
             mapInst.invalidateSize();
@@ -768,13 +815,14 @@ window.CampusFindClaims = (() => {
 
     const fetchFreshClaim = async () => {
       try {
-        const res = await fetch('/api/claims/my', {
+        const res = await fetch(`/api/claims/${encodeURIComponent(initialClaim._id)}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const data = await res.json();
-        if (data.success && Array.isArray(data.claims)) {
-          await hydratePublicAvatars(data.claims);
-          return data.claims.find((c) => String(c._id) === String(initialClaim._id)) || null;
+        if (data.success && data.claim) {
+          registerPublicAvatar(data.claim?.founder);
+          registerPublicAvatar(data.claim?.claimant);
+          return data.claim;
         }
       } catch (_) {}
       return null;
@@ -835,12 +883,12 @@ window.CampusFindClaims = (() => {
           </div>
           <div class="cf-partner-meta">
             <div class="cf-partner-name-row">
-              <strong>${peerName}</strong>
+              <strong>${esc(peerName)}</strong>
               <i class="fa-solid fa-circle-check cf-verified-badge"></i>
             </div>
-            <span class="cf-partner-dept"><i class="fa-solid fa-graduation-cap"></i> ${peerDept}</span>
+            <span class="cf-partner-dept"><i class="fa-solid fa-graduation-cap"></i> ${esc(peerDept)}</span>
             <span class="cf-presence-pill ${presence.isOnline ? 'online' : 'offline'}">
-              <span class="dot"></span> ${isLocked ? 'Completed' : presence.label}
+              <span class="dot"></span> ${isLocked ? 'Completed' : esc(presence.label)}
             </span>
           </div>
         </div>
@@ -862,7 +910,7 @@ window.CampusFindClaims = (() => {
         claim.status === 'rejected' && claim.rejectionReason
           ? `
         <div class="cf-reject-reason-box">
-          <strong><i class="fa-solid fa-circle-exclamation"></i> Rejection Reason:</strong> ${claim.rejectionReason}
+          <strong><i class="fa-solid fa-circle-exclamation"></i> Rejection Reason:</strong> ${esc(claim.rejectionReason)}
         </div>
       `
           : ''
@@ -950,7 +998,7 @@ window.CampusFindClaims = (() => {
         <div class="cf-qa-preview-row">
           <div class="cf-qa-preview-text">
             <i class="fa-regular fa-comment-dots"></i>
-            <span><strong>Q:</strong> ${firstQa.question || 'Verification question'}</span>
+            <span><strong>Q:</strong> ${esc(firstQa.question || 'Verification question')}</span>
           </div>
           <button type="button" class="cf-view-answer-btn" id="cfQuickViewAnswerBtn">
             <i class="fa-solid fa-eye"></i> View Answer
@@ -962,11 +1010,11 @@ window.CampusFindClaims = (() => {
             .map(
               (qa, idx) => `
             <div class="cf-qa-review-card">
-              <div class="cf-qa-q">Q${idx + 1}: ${qa.question}</div>
-              <div class="cf-qa-a"><strong>Answer:</strong> ${qa.answer || '—'}</div>
+              <div class="cf-qa-q">Q${idx + 1}: ${esc(qa.question)}</div>
+              <div class="cf-qa-a"><strong>Answer:</strong> ${esc(qa.answer || '—')}</div>
               ${
                 isFounder && qa.expectedAnswer
-                  ? `<div class="cf-qa-exp">Expected: ${qa.expectedAnswer}</div>`
+                  ? `<div class="cf-qa-exp">Expected: ${esc(qa.expectedAnswer)}</div>`
                   : ''
               }
               <span class="cf-match-flag ${qa.matched ? 'ok' : 'no'}">
@@ -1118,6 +1166,39 @@ window.CampusFindClaims = (() => {
       plusMenu?.classList.toggle('open');
     });
 
+    let lastMessagesSignature = buildMessagesSignature(claim.messages);
+    let lastStructureSignature = buildMessageStructureSignature(claim.messages);
+
+    const syncThreadIncremental = (updatedClaim, { forceScroll = false } = {}) => {
+      if (!updatedClaim || !threadEl) return false;
+      const nextSig = buildMessagesSignature(updatedClaim.messages);
+      const nextStruct = buildMessageStructureSignature(updatedClaim.messages);
+
+      if (nextSig === lastMessagesSignature) {
+        return false;
+      }
+
+      if (nextStruct === lastStructureSignature) {
+        claim = updatedClaim;
+        lastMessagesSignature = nextSig;
+        updateLiveLocationMapsInPlace(claim.messages);
+        return true;
+      }
+
+      const wasNearBottom =
+        threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight < 64;
+      const prevScrollTop = threadEl.scrollTop;
+
+      claim = updatedClaim;
+      lastMessagesSignature = nextSig;
+      lastStructureSignature = nextStruct;
+
+      threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
+      mountLocationMiniMaps();
+      threadEl.scrollTop = forceScroll || wasNearBottom ? threadEl.scrollHeight : prevScrollTop;
+      return true;
+    };
+
     const sendPayload = async (payload) => {
       const res = await fetch(`/api/claims/${claim._id}/messages`, {
         method: 'POST',
@@ -1132,12 +1213,7 @@ window.CampusFindClaims = (() => {
         window.CfToast?.show(data.message || 'Could not send message', 'error');
         return false;
       }
-      claim = { ...claim, ...data.claim };
-      if (threadEl) {
-        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
-        mountLocationMiniMaps();
-        threadEl.scrollTop = threadEl.scrollHeight;
-      }
+      syncThreadIncremental({ ...claim, ...data.claim }, { forceScroll: true });
       return true;
     };
 
@@ -1147,20 +1223,15 @@ window.CampusFindClaims = (() => {
         return;
       }
       const updated = await fetchFreshClaim();
-      if (updated && threadEl) {
-        claim = updated;
-        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
-        mountLocationMiniMaps();
+      if (updated) {
+        syncThreadIncremental(updated);
       }
     }, 5000);
 
     document.getElementById('cfRefreshChatBtn')?.addEventListener('click', async () => {
       const updated = await fetchFreshClaim();
-      if (updated && threadEl) {
-        claim = updated;
-        threadEl.innerHTML = renderConversationHtml(claim, meId, peerAvatar);
-        mountLocationMiniMaps();
-        threadEl.scrollTop = threadEl.scrollHeight;
+      if (updated) {
+        syncThreadIncremental(updated, { forceScroll: true });
         window.CfToast?.show('Messages & seen status synced', 'success');
       }
     });
@@ -1590,11 +1661,11 @@ window.CampusFindClaims = (() => {
                   <div class="cf-claim-card-head">
                     <div>
                       <span class="cf-role-pill">${isFounder ? 'Founder Review' : 'My Claim'}</span>
-                      <strong>${c.item?.title || 'Reported Item'}</strong>
+                      <strong>${esc(c.item?.title || 'Reported Item')}</strong>
                       <small>${
                         isFounder
-                          ? `Claimant: ${c.claimant?.name || 'Student'}`
-                          : `Location: ${c.item?.locationName || 'SEU Campus'}`
+                          ? `Claimant: ${esc(c.claimant?.name || 'Student')}`
+                          : `Location: ${esc(c.item?.locationName || 'SEU Campus')}`
                       }</small>
                     </div>
                     <div class="cf-score-pill ${scoreTone}">

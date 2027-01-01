@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Claim = require('../models/Claim');
 const { findItemMatches } = require('../services/matchingService');
 const { createNotification } = require('../services/notificationService');
+const { generateItemQrDataUrl } = require('../services/qrService');
 const { validateCreateItemInput } = require('../validators/itemValidator');
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -131,7 +132,7 @@ const createItem = async (req, res) => {
 const getItems = async (req, res) => {
   try {
     const { type, category, q, status, location, campusOnly, sort = 'latest' } = req.query;
-    const andFilters = [];
+    const andFilters = [{ isModerated: { $ne: true } }];
 
     if (type && ['lost', 'found'].includes(type)) {
       andFilters.push({ type });
@@ -240,12 +241,8 @@ const getItemQrCode = async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, message: 'Item not found' });
     }
-    const payload = JSON.stringify({
-      id: item._id,
-      type: item.type,
-      title: item.title
-    });
-    res.json({ success: true, item, payload });
+    const { payload, qrDataUrl } = await generateItemQrDataUrl(item);
+    res.json({ success: true, item, payload, qrDataUrl });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -323,12 +320,20 @@ const updateItem = async (req, res) => {
     ];
     allowedUpdates.forEach((field) => {
       if (req.body[field] !== undefined) {
-        item[field] = req.body[field];
+        item[field] =
+          typeof req.body[field] === 'string' ? req.body[field].trim() : req.body[field];
       }
     });
 
+    if (!item.title) {
+      return res.status(400).json({ success: false, message: 'Item title cannot be empty' });
+    }
+    if (!item.description) {
+      return res.status(400).json({ success: false, message: 'Item description cannot be empty' });
+    }
+
     await item.save();
-    res.json({ success: true, item });
+    res.json({ success: true, item: sanitizePublicItem(item) });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }

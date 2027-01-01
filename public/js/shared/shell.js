@@ -39,6 +39,17 @@ window.CampusFindShell = (() => {
     if (!existingMain) return;
 
     const user = getUser() || { name: 'Student', role: 'student' };
+    const esc = (v = '') =>
+      window.CampusFindSession?.escapeHtml
+        ? window.CampusFindSession.escapeHtml(v)
+        : String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const isStaff = ['admin', 'security'].includes(user.role);
+    const activeNavItems = isStaff
+      ? [
+          ...navItems,
+          { key: 'admin', label: 'Admin / Security', icon: 'fa-shield-halved', href: '/admin.html' }
+        ]
+      : navItems;
     const avatarUrl =
       user.avatarUrl ||
       `https://ui-avatars.com/api/?name=${encodeURIComponent(
@@ -48,7 +59,7 @@ window.CampusFindShell = (() => {
     const root = document.createElement('div');
     root.className = 'cf-shell-root';
 
-    const pcNavHtml = navItems
+    const pcNavHtml = activeNavItems
       .map(
         (n) => `
         <button type="button" class="cf-pc-item ${n.key === activeKey ? 'active' : ''}" data-href="${n.href}">
@@ -59,7 +70,7 @@ window.CampusFindShell = (() => {
       )
       .join('');
 
-    const drawerNavHtml = navItems
+    const drawerNavHtml = activeNavItems
       .map(
         (n) => `
         <button type="button" class="cf-drawer-item ${n.key === activeKey ? 'active' : ''}" data-href="${n.href}">
@@ -107,8 +118,8 @@ window.CampusFindShell = (() => {
               <button type="button" class="cf-pc-user-btn" id="cfPcUserBtn">
                 <img src="${avatarUrl}" alt="User" />
                 <div>
-                  <strong>${user.name || 'Student'}</strong>
-                  <small>${user.role === 'admin' ? 'Admin' : 'Student'}</small>
+                  <strong>${esc(user.name || 'Student')}</strong>
+                  <small>${user.role === 'admin' ? 'Admin' : user.role === 'security' ? 'Security Desk' : 'Student'}</small>
                 </div>
                 <i class="fa-solid fa-chevron-down" style="font-size:11px;color:#64748b;"></i>
               </button>

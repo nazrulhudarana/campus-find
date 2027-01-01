@@ -274,23 +274,84 @@ window.CampusFindModals = (() => {
     });
   };
 
-  const openQrModal = async (itemId = 'sample-tag') => {
-    open('QR Item Tag', '<p>Generating QR code...</p>');
+  const esc = (v = '') =>
+    window.CampusFindSession?.escapeHtml
+      ? window.CampusFindSession.escapeHtml(v)
+      : String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+  const renderQrForItemId = async (itemId) => {
+    const mount = document.getElementById('cfQrResultBox') || document.getElementById('cfModalBody');
+    if (!mount) return;
+    mount.innerHTML = '<p class="item-meta">Generating QR code...</p>';
     try {
-      const res = await fetch(`/api/items/${itemId}/qr`);
+      const res = await fetch(`/api/items/${encodeURIComponent(itemId)}/qr`);
       const data = await res.json();
       if (data.success && data.qrDataUrl) {
-        document.getElementById('cfModalBody').innerHTML = `
-          <div style="text-align:center">
-            <img src="${data.qrDataUrl}" alt="Item QR" style="width:220px;height:220px;" />
-            <p style="margin-top:8px;font-size:12.5px;color:#64748b">Print &amp; attach to your bag, ID card, or laptop.</p>
+        mount.innerHTML = `
+          <div style="text-align:center;padding:8px 0;">
+            <img src="${data.qrDataUrl}" alt="Item QR" style="width:220px;height:220px;border:1px solid #e2e8f0;border-radius:14px;padding:8px;background:#fff;" />
+            <p style="margin-top:8px;font-size:13px;font-weight:800;color:#082B59;">${esc(data.item?.title || 'Campus Item')}</p>
+            <p style="margin-top:4px;font-size:12px;color:#64748b;">Print &amp; attach to your bag, ID card, or laptop for quick CampusFind lookup.</p>
+            <a href="${data.qrDataUrl}" download="campusfind-qr-${encodeURIComponent(itemId)}.png" class="cf-btn-secondary cf-btn-sm" style="margin-top:10px;text-decoration:none;">
+              <i class="fa-solid fa-download"></i> Download QR PNG
+            </a>
           </div>
         `;
         return;
       }
-    } catch (_) {}
-    document.getElementById('cfModalBody').innerHTML =
-      '<p>Select a real reported item to generate its QR tag.</p>';
+      mount.innerHTML = `<p class="item-meta">${esc(data.message || 'Could not generate QR tag.')}</p>`;
+    } catch (_) {
+      mount.innerHTML = '<p class="item-meta">Network error generating QR tag.</p>';
+    }
+  };
+
+  const openQrModal = async (itemId = '') => {
+    if (itemId && /^[0-9a-fA-F]{24}$/.test(String(itemId))) {
+      open('QR Item Tag', '<div id="cfQrResultBox"><p class="item-meta">Generating QR code...</p></div>');
+      await renderQrForItemId(itemId);
+      return;
+    }
+
+    open('QR Item Tag', '<p class="item-meta">Loading reported items...</p>');
+    try {
+      const res = await fetch('/api/items');
+      const data = await res.json();
+      const items = (data.success && Array.isArray(data.items) && data.items) || [];
+      if (!items.length) {
+        document.getElementById('cfModalBody').innerHTML =
+          '<p class="item-meta">No reported items yet. Report a lost or found item first to generate a QR tag.</p>';
+        return;
+      }
+
+      document.getElementById('cfModalBody').innerHTML = `
+        <div class="cf-form-group">
+          <label>Select Reported Item for QR Tag</label>
+          <select id="cfQrItemSelect" class="cf-input">
+            ${items
+              .slice(0, 30)
+              .map(
+                (it) =>
+                  `<option value="${esc(it._id)}">[${esc((it.type || 'item').toUpperCase())}] ${esc(
+                    it.title
+                  )} — ${esc(it.locationName || 'SEU')}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div id="cfQrResultBox"></div>
+      `;
+
+      const sel = document.getElementById('cfQrItemSelect');
+      sel?.addEventListener('change', () => renderQrForItemId(sel.value));
+      await renderQrForItemId(items[0]._id);
+    } catch (_) {
+      document.getElementById('cfModalBody').innerHTML =
+        '<p class="item-meta">Could not load items for QR generation.</p>';
+    }
   };
 
   const openLeaderboardModal = async () => {
@@ -309,8 +370,8 @@ window.CampusFindModals = (() => {
       .map(
         (h, idx) => `
         <div class="cf-list-item">
-          <div><strong>#${idx + 1} ${h.name}</strong> <small>(${h.department || 'CSE'})</small></div>
-          <strong>&#9733; ${h.heroPoints}</strong>
+          <div><strong>#${idx + 1} ${esc(h.name)}</strong> <small>(${esc(h.department || 'CSE')})</small></div>
+          <strong>&#9733; ${Number(h.heroPoints ?? 0)}</strong>
         </div>
       `
       )

@@ -57,6 +57,14 @@ window.CampusFindSession = (() => {
     return false;
   };
 
+  const escapeHtml = (value = '') =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   return {
     TOKEN_KEY,
     USER_KEY,
@@ -66,6 +74,7 @@ window.CampusFindSession = (() => {
     updateSavedUser,
     clearSession,
     requireAuth,
-    redirectIfAuthenticated
+    redirectIfAuthenticated,
+    escapeHtml
   };
 })();

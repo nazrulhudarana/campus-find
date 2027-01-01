@@ -13,8 +13,11 @@
     }
 
     try {
-      const data = await window.CampusFindApi.get('/api/claims/my', { auth: true });
-      const found = (data.claims || []).find((c) => String(c._id) === String(claimId));
+      const data = await window.CampusFindApi.get(
+        `/api/claims/${encodeURIComponent(claimId)}`,
+        { auth: true }
+      );
+      const found = data?.success ? data.claim : null;
       if (!found) {
         document.getElementById('waChatMount').innerHTML =
           '<p class="item-meta">Claim conversation not found.</p>';

@@ -3,6 +3,10 @@
 
   const mapHelper = window.CampusFindMap;
   const api = window.CampusFindApi;
+  const esc = (v = '') =>
+    window.CampusFindSession?.escapeHtml
+      ? window.CampusFindSession.escapeHtml(v)
+      : String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   let allItems = [];
   let selectedType = 'all';
@@ -42,17 +46,17 @@
     bodyEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
         <div style="display:flex;align-items:center;gap:10px;">
-          ${mapHelper.renderAvatarBadgeHtml(repName, repPic, 'lg', isFound ? '#16a34a' : '#FF7900')}
+          ${mapHelper.renderAvatarBadgeHtml(esc(repName), repPic, 'lg', isFound ? '#16a34a' : '#FF7900')}
           <div>
-            <strong style="display:block;font-size:13.5px;color:#082B59;">${repName}</strong>
-            <small style="color:#64748b;font-size:11.5px;">${item.locationName || 'Main Building'}</small>
+            <strong style="display:block;font-size:13.5px;color:#082B59;">${esc(repName)}</strong>
+            <small style="color:#64748b;font-size:11.5px;">${esc(item.locationName || 'Main Building')}</small>
           </div>
         </div>
         <span class="cf-type-badge ${isFound ? 'found' : 'lost'}">${isFound ? 'FOUND' : 'LOST'}</span>
       </div>
-      ${photoSrc ? `<img src="${photoSrc}" alt="${item.title}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;" />` : ''}
+      ${photoSrc ? `<img src="${esc(photoSrc)}" alt="${esc(item.title)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;" />` : ''}
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;font-size:13px;color:#1e293b;">
-        ${item.description || 'No description provided.'}
+        ${esc(item.description || 'No description provided.')}
       </div>
       <button type="button" class="cf-btn-primary" id="fmActionBtn" style="background:${isFound ? '#1261D6' : '#FF7900'};">
         <i class="fa-solid ${isFound ? 'fa-hand' : 'fa-box-open'}"></i>
@@ -138,30 +142,30 @@
           });
           const m = window.L.marker([lat, lng], { icon })
             .bindPopup(
-              `<div class="cf-map-popup-card cf-clickable-popup" data-item-id="${it._id}">
-                ${mapHelper.renderAvatarBadgeHtml(repName, repPic, 'lg', ring)}
+              `<div class="cf-map-popup-card cf-clickable-popup" data-item-id="${esc(it._id)}">
+                ${mapHelper.renderAvatarBadgeHtml(esc(repName), repPic, 'lg', ring)}
                 <div class="cf-map-popup-body">
-                  <strong>${isFound ? 'FOUND' : 'LOST'}: ${it.title || 'Item'}</strong>
-                  <small>Posted by ${repName}</small>
+                  <strong>${isFound ? 'FOUND' : 'LOST'}: ${esc(it.title || 'Item')}</strong>
+                  <small>Posted by ${esc(repName)}</small>
                 </div>
               </div>`,
               { className: 'cf-clean-popup' }
             )
-            .bindTooltip(`${isFound ? 'FOUND' : 'LOST'}: ${it.title || 'Item'}`);
+            .bindTooltip(`${isFound ? 'FOUND' : 'LOST'}: ${esc(it.title || 'Item')}`);
           m.on('click', () => m.openPopup());
           m.addTo(markersLayer);
           markersById.set(String(it._id), { marker: m, lat, lng });
         }
 
         return `
-          <div class="fm-item-tile" data-id="${it._id}">
-            ${mapHelper.renderAvatarBadgeHtml(repName, repPic, '', ring)}
+          <div class="fm-item-tile" data-id="${esc(it._id)}">
+            ${mapHelper.renderAvatarBadgeHtml(esc(repName), repPic, '', ring)}
             <div class="fm-item-meta">
               <div class="fm-item-top">
-                <strong>${it.title || 'Campus Item'}</strong>
+                <strong>${esc(it.title || 'Campus Item')}</strong>
                 <span class="cf-type-badge ${isFound ? 'found' : 'lost'}">${isFound ? 'FOUND' : 'LOST'}</span>
               </div>
-              <small>${it.locationName || 'Main Building'} • ${repName}</small>
+              <small>${esc(it.locationName || 'Main Building')} • ${esc(repName)}</small>
             </div>
           </div>
         `;

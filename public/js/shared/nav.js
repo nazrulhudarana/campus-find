@@ -26,14 +26,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  const logoutHandler = () => {
-    localStorage.removeItem('campusfind_token');
-    toggleDrawer(false);
-    alert('Logged out successfully.');
-  };
-
   const mobileLogout = document.getElementById('drawerLogoutBtn');
-  const pcLogout = document.getElementById('pcLogoutBtn');
-  if (mobileLogout) mobileLogout.addEventListener('click', logoutHandler);
-  if (pcLogout) pcLogout.addEventListener('click', logoutHandler);
+  if (mobileLogout) mobileLogout.addEventListener('click', () => toggleDrawer(false));
 });

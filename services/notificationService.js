@@ -2,6 +2,14 @@ const Notification = require('../models/Notification');
 const Claim = require('../models/Claim');
 const Item = require('../models/Item');
 const User = require('../models/User');
+const { isTelegramConfigured, notifyUserTelegram } = require('./telegramService');
+
+const TELEGRAM_ALERT_TYPES = new Set([
+  'match',
+  'claim_created',
+  'claim_approved',
+  'meetup_reminder'
+]);
 
 const createNotification = async ({
   recipient,
@@ -40,7 +48,22 @@ const createNotification = async ({
     if (dedupeKey) doc.dedupeKey = dedupeKey;
     if (createdAt) doc.createdAt = createdAt;
 
-    return await Notification.create(doc);
+    const created = await Notification.create(doc);
+
+    if (isTelegramConfigured() && TELEGRAM_ALERT_TYPES.has(type)) {
+      User.findById(recipient)
+        .select('telegramChatId')
+        .lean()
+        .then((u) => {
+          if (u?.telegramChatId) {
+            return notifyUserTelegram(u, `[CampusFind] ${doc.title}\n${doc.message}`);
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
+
+    return created;
   } catch (err) {
     if (err && err.code === 11000) return null;
     console.error('[Notification Error]', err.message);

@@ -32,6 +32,7 @@ window.CampusFindApi = (() => {
     get: (url, opts = {}) => request(url, { ...opts, method: 'GET' }),
     post: (url, body, opts = {}) => request(url, { ...opts, method: 'POST', body }),
     patch: (url, body, opts = {}) => request(url, { ...opts, method: 'PATCH', body }),
-    put: (url, body, opts = {}) => request(url, { ...opts, method: 'PUT', body })
+    put: (url, body, opts = {}) => request(url, { ...opts, method: 'PUT', body }),
+    del: (url, opts = {}) => request(url, { ...opts, method: 'DELETE' })
   };
 })();

@@ -1,6 +1,14 @@
 window.CampusFindDashboard = (() => {
   const mapHelper = window.CampusFindMap;
   const api = window.CampusFindApi;
+  const esc = (value = '') =>
+    window.CampusFindSession?.escapeHtml
+      ? window.CampusFindSession.escapeHtml(value)
+      : String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
 
   let cachedItems = [];
   let activeFeedTab = 'all';
@@ -69,7 +77,15 @@ window.CampusFindDashboard = (() => {
     if (subEl) subEl.textContent = `${user.studentId} • ${deptShort}`;
     if (ptsEl) ptsEl.textContent = `★ ${user.heroPoints ?? 0}`;
     if (pcNameEl) pcNameEl.textContent = user.name;
-    if (pcSubEl) pcSubEl.textContent = user.role === 'admin' ? 'Admin' : 'Student';
+    if (pcSubEl) {
+      pcSubEl.textContent =
+        user.role === 'admin' ? 'Admin' : user.role === 'security' ? 'Security Desk' : 'Student';
+    }
+
+    const isStaff = ['admin', 'security'].includes(user.role);
+    document.querySelectorAll('.cf-staff-only').forEach((el) => {
+      el.style.display = isStaff ? '' : 'none';
+    });
   };
 
   const ensureMapDetailModal = () => {
@@ -114,18 +130,24 @@ window.CampusFindDashboard = (() => {
       (item?.reporter && typeof item.reporter === 'object' && item.reporter.name) || 'SEU Student';
     const reporterPic = mapHelper.resolveReporterAvatar(item, window.CampusFindAuth?.getSavedUser());
     const photoSrc = Array.isArray(item.photos) && item.photos.length > 0 ? item.photos[0] : '';
+    const me = window.CampusFindSession?.getSavedUser() || window.CampusFindAuth?.getSavedUser() || {};
+    const myId = String(me?._id || me?.id || '');
+    const repId = String(item?.reporter?._id || item?.reporter?.id || item?.reporter || '');
+    const isOwner = Boolean(myId && repId && myId === repId);
+    const canEdit = isOwner || ['admin', 'security'].includes(me?.role);
+    const canDelete = isOwner || me?.role === 'admin';
 
     titleEl.textContent = item.title || 'Campus Item';
 
     bodyEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
         <div style="display:flex;align-items:center;gap:10px;">
-          ${mapHelper.renderAvatarBadgeHtml(reporterName, reporterPic, 'lg', isFound ? '#16a34a' : '#FF7900')}
+          ${mapHelper.renderAvatarBadgeHtml(esc(reporterName), reporterPic, 'lg', isFound ? '#16a34a' : '#FF7900')}
           <div>
-            <strong style="display:block;font-size:13.5px;color:#082B59;">${reporterName}</strong>
-            <small style="color:#64748b;font-size:11.5px;">${
+            <strong style="display:block;font-size:13.5px;color:#082B59;">${esc(reporterName)}</strong>
+            <small style="color:#64748b;font-size:11.5px;">${esc(
               item.locationName || 'Main Building'
-            } • ${formatRelativeTime(item.eventDate || item.createdAt)}</small>
+            )} • ${formatRelativeTime(item.eventDate || item.createdAt)}</small>
           </div>
         </div>
         <span class="cf-type-badge ${isFound ? 'found' : 'lost'}">
@@ -135,21 +157,107 @@ window.CampusFindDashboard = (() => {
 
       ${
         photoSrc
-          ? `<img src="${photoSrc}" alt="${item.title}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;border:1px solid #e2e8f0;" />`
+          ? `<img src="${esc(photoSrc)}" alt="${esc(item.title)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;border:1px solid #e2e8f0;" />`
           : ''
       }
 
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;font-size:13px;color:#1e293b;line-height:1.5;">
-        ${item.description || 'No additional description provided.'}
+        ${esc(item.description || 'No additional description provided.')}
       </div>
 
-      <button type="button" class="cf-btn-primary" id="cfDetailActionBtn" style="background:${
-        isFound ? '#1261D6' : '#FF7900'
-      };">
-        <i class="fa-solid ${isFound ? 'fa-hand' : 'fa-box-open'}"></i>
-        ${isFound ? 'Claim This Item' : 'I Found This Item (Report Found)'}
-      </button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="cf-btn-primary" id="cfDetailActionBtn" style="flex:1;min-width:170px;background:${
+          isFound ? '#1261D6' : '#FF7900'
+        };">
+          <i class="fa-solid ${isFound ? 'fa-hand' : 'fa-box-open'}"></i>
+          ${isFound ? 'Claim This Item' : 'I Found This Item (Report Found)'}
+        </button>
+        <button type="button" class="cf-btn-secondary" id="cfDetailQrBtn" title="Generate QR Tag">
+          <i class="fa-solid fa-qrcode"></i> QR
+        </button>
+      </div>
+
+      ${
+        canEdit || canDelete
+          ? `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #e2e8f0;">
+          ${
+            canEdit
+              ? `<button type="button" class="cf-btn-secondary cf-btn-sm" id="cfDetailEditToggleBtn" style="flex:1;">
+                  <i class="fa-solid fa-pen"></i> Edit Report
+                </button>`
+              : ''
+          }
+          ${
+            canDelete
+              ? `<button type="button" class="cf-btn-secondary cf-btn-sm" id="cfDetailDeleteBtn" style="flex:1;color:#dc2626;border-color:#fecaca;background:#fef2f2;">
+                  <i class="fa-solid fa-trash"></i> Delete Report
+                </button>`
+              : ''
+          }
+        </div>
+        <form id="cfDetailEditForm" style="display:none;background:#f8fafc;border:1px solid #dbeafe;border-radius:12px;padding:12px;">
+          <div class="cf-form-group">
+            <label>Title</label>
+            <input type="text" id="cfEditTitle" class="cf-input" value="${esc(item.title || '')}" required />
+          </div>
+          <div class="cf-form-group">
+            <label>Location</label>
+            <input type="text" id="cfEditLocation" class="cf-input" value="${esc(item.locationName || '')}" required />
+          </div>
+          <div class="cf-form-group">
+            <label>Description</label>
+            <textarea id="cfEditDesc" class="cf-input" rows="3" required>${esc(item.description || '')}</textarea>
+          </div>
+          <button type="submit" class="cf-btn-primary">
+            <i class="fa-solid fa-floppy-disk"></i> Save Changes
+          </button>
+        </form>
+      `
+          : ''
+      }
     `;
+
+    document.getElementById('cfDetailQrBtn')?.addEventListener('click', () => {
+      modal.classList.remove('open');
+      window.CampusFindModals?.openQrModal(item._id);
+    });
+
+    document.getElementById('cfDetailEditToggleBtn')?.addEventListener('click', () => {
+      const f = document.getElementById('cfDetailEditForm');
+      if (f) f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('cfDetailEditForm')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const payload = {
+        title: document.getElementById('cfEditTitle')?.value.trim() || '',
+        locationName: document.getElementById('cfEditLocation')?.value.trim() || '',
+        description: document.getElementById('cfEditDesc')?.value.trim() || ''
+      };
+      const res = await api.patch(`/api/items/${encodeURIComponent(item._id)}`, payload, { auth: true });
+      if (!res?.success) {
+        return window.CfToast?.show(res?.message || 'Could not update item', 'error');
+      }
+      window.CfToast?.show('Item updated!', 'success');
+      modal.classList.remove('open');
+      const u = window.CampusFindAuth?.getSavedUser();
+      await loadRealData(u);
+      if (isSearchMode) window.CampusFindSearch?.runSearch();
+    });
+
+    document.getElementById('cfDetailDeleteBtn')?.addEventListener('click', async () => {
+      if (!window.confirm('Delete this report permanently?')) return;
+      const res = await api.del(`/api/items/${encodeURIComponent(item._id)}`, { auth: true });
+      if (!res?.success) {
+        return window.CfToast?.show(res?.message || 'Could not delete item', 'error');
+      }
+      window.CfToast?.show('Item deleted', 'success');
+      modal.classList.remove('open');
+      const u = window.CampusFindAuth?.getSavedUser();
+      await loadRealData(u);
+      if (isSearchMode) window.CampusFindSearch?.runSearch();
+    });
 
     document.getElementById('cfDetailActionBtn')?.addEventListener('click', () => {
       modal.classList.remove('open');
@@ -200,17 +308,17 @@ window.CampusFindDashboard = (() => {
       const marker = window.L.marker([lat, lng], { icon: avatarIcon });
 
       marker.bindPopup(
-        `<div class="cf-map-popup-card cf-clickable-popup" data-item-id="${item._id}">
-          ${mapHelper.renderAvatarBadgeHtml(reporterName, reporterPic, 'lg', ringColor)}
+        `<div class="cf-map-popup-card cf-clickable-popup" data-item-id="${esc(item._id)}">
+          ${mapHelper.renderAvatarBadgeHtml(esc(reporterName), reporterPic, 'lg', ringColor)}
           <div class="cf-map-popup-body">
-            <strong>${isFound ? 'FOUND' : 'LOST'}: ${item.title || 'Item'}</strong>
-            <small>Posted by ${reporterName}</small>
+            <strong>${isFound ? 'FOUND' : 'LOST'}: ${esc(item.title || 'Item')}</strong>
+            <small>Posted by ${esc(reporterName)}</small>
           </div>
         </div>`,
         { className: 'cf-clean-popup' }
       );
 
-      marker.bindTooltip(`${isFound ? 'FOUND' : 'LOST'}: ${item.title || 'Item'}`);
+      marker.bindTooltip(`${isFound ? 'FOUND' : 'LOST'}: ${esc(item.title || 'Item')}`);
 
       marker.on('click', () => {
         marker.openPopup();
@@ -672,21 +780,21 @@ window.CampusFindDashboard = (() => {
 
         return `
           <article class="cf-feed-row-card">
-            <img src="${imgSrc}" alt="${item.title}" class="cf-feed-thumb" />
+            <img src="${esc(imgSrc)}" alt="${esc(item.title)}" class="cf-feed-thumb" />
 
             <div class="cf-feed-main">
               <div class="cf-feed-top">
-                <h3 class="cf-feed-title">${item.title}</h3>
+                <h3 class="cf-feed-title">${esc(item.title)}</h3>
                 <span class="cf-type-badge ${isFound ? 'found' : 'lost'}">
                   <i class="fa-solid ${isFound ? 'fa-circle-check' : 'fa-circle-exclamation'}"></i>
                   ${isFound ? 'FOUND' : 'LOST'}
                 </span>
               </div>
 
-              <p class="cf-feed-summary">${item.description || ''}</p>
+              <p class="cf-feed-summary">${esc(item.description || '')}</p>
 
               <div class="cf-feed-submeta">
-                <span><i class="fa-solid fa-location-dot"></i> ${item.locationName || 'Main Building'}</span>
+                <span><i class="fa-solid fa-location-dot"></i> ${esc(item.locationName || 'Main Building')}</span>
                 <span><i class="fa-regular fa-clock"></i> ${relTime}</span>
               </div>
 
@@ -694,9 +802,9 @@ window.CampusFindDashboard = (() => {
                 isApproved
                   ? `
                 <div class="cf-returned-banner">
-                  <span><i class="fa-solid fa-circle-check"></i> Returned to <strong>${
+                  <span><i class="fa-solid fa-circle-check"></i> Returned to <strong>${esc(
                     item.approvedRecipientName || 'Verified Claimant'
-                  }</strong></span>
+                  )}</strong></span>
                   <span class="cf-returned-pill"><i class="fa-solid fa-check"></i> Approved</span>
                 </div>
               `
@@ -805,17 +913,17 @@ window.CampusFindDashboard = (() => {
 
       container.innerHTML = `
         <article class="item-card">
-          <img src="${imgSrc}" alt="${latest.title}" class="item-thumb" />
+          <img src="${esc(imgSrc)}" alt="${esc(latest.title)}" class="item-thumb" />
           <div class="item-body">
             <div class="item-top-row">
-              <strong>${latest.title}</strong>
+              <strong>${esc(latest.title)}</strong>
               <span class="badge-lost">${
                 isApproved ? 'Approved' : isFound ? 'Found' : 'Lost'
               }</span>
             </div>
-            <p class="item-meta"><i class="fa-solid fa-location-dot"></i> ${
+            <p class="item-meta"><i class="fa-solid fa-location-dot"></i> ${esc(
               latest.locationName || latest.locationLabel || 'Main Building'
-            }</p>
+            )}</p>
             <p class="item-meta" style="font-weight:700;">
               ${
                 isFound
@@ -985,6 +1093,13 @@ window.CampusFindDashboard = (() => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         window.CampusFindModals?.openLeaderboardModal();
+      });
+    });
+
+    document.querySelectorAll('[data-tab="admin"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.location.href = '/admin.html';
       });
     });
 

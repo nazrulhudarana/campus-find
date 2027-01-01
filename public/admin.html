@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin &amp; Security Desk — CampusFind (SEU)</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/css/shared/base.css" />
+  <link rel="stylesheet" href="/css/shared/modals.css" />
+  <link rel="stylesheet" href="/css/shared/shell.css" />
+  <link rel="stylesheet" href="/css/pages/admin.css" />
+</head>
+<body>
+  <div id="pageContent">
+    <div class="adm-wrap">
+      <div class="adm-banner">
+        <div>
+          <span class="adm-role-badge" id="admRoleBadge">
+            <i class="fa-solid fa-shield-halved"></i> Staff Portal
+          </span>
+          <h1>Admin &amp; Security Desk</h1>
+          <p>
+            Verify 4-digit Security Desk handover PINs, moderate items, review claims, and approve student ID change requests.
+          </p>
+        </div>
+        <button type="button" id="admRefreshAllBtn" class="cf-btn-secondary">
+          <i class="fa-solid fa-rotate-right"></i> Refresh All
+        </button>
+      </div>
+
+      <div id="admAccessDenied" class="adm-denied-card" style="display:none;">
+        <i class="fa-solid fa-lock"></i>
+        <h2>Restricted Access</h2>
+        <p>This portal is restricted to verified Admin and Security Desk accounts.</p>
+        <a href="/" class="cf-btn-primary" style="max-width:220px;text-decoration:none;">
+          &larr; Back to Dashboard
+        </a>
+      </div>
+
+      <div id="admWorkspace" style="display:none;">
+        <div class="adm-summary-grid">
+          <div class="adm-stat-card">
+            <strong id="admCountPin">0</strong>
+            <span>At Security Desk</span>
+          </div>
+          <div class="adm-stat-card">
+            <strong id="admCountItems">0</strong>
+            <span>Total Items</span>
+          </div>
+          <div class="adm-stat-card">
+            <strong id="admCountClaims">0</strong>
+            <span>Total Claims</span>
+          </div>
+          <div class="adm-stat-card">
+            <strong id="admCountIdReqs">0</strong>
+            <span>Pending ID Requests</span>
+          </div>
+        </div>
+
+        <div class="adm-tabs" id="admTabs">
+          <button type="button" class="adm-tab-btn active" data-adm-tab="security">
+            <i class="fa-solid fa-key"></i> Security Desk PIN
+          </button>
+          <button type="button" class="adm-tab-btn" data-adm-tab="moderation">
+            <i class="fa-solid fa-eye-slash"></i> Item Moderation
+          </button>
+          <button type="button" class="adm-tab-btn" data-adm-tab="claims">
+            <i class="fa-solid fa-hand-holding"></i> Claims Review
+          </button>
+          <button type="button" class="adm-tab-btn" data-adm-tab="id-requests" id="admIdReqTabBtn">
+            <i class="fa-solid fa-id-card"></i> ID Change Requests
+          </button>
+        </div>
+
+        <section class="adm-panel" id="admTabSecurity">
+          <div class="adm-panel-head">
+            <h2><i class="fa-solid fa-building-shield"></i> Security Desk Proxy Handover</h2>
+            <input type="text" id="admPinSearch" class="cf-input adm-inline-search" placeholder="Search dropped items..." />
+          </div>
+          <div id="admSecurityList" class="adm-list"></div>
+        </section>
+
+        <section class="adm-panel" id="admTabModeration" style="display:none;">
+          <div class="adm-panel-head">
+            <h2><i class="fa-solid fa-shield"></i> Item Moderation</h2>
+            <div class="adm-head-controls">
+              <select id="admModFilter" class="cf-input adm-inline-select">
+                <option value="all">All Items</option>
+                <option value="visible">Visible Only</option>
+                <option value="moderated">Moderated / Hidden</option>
+              </select>
+              <input type="text" id="admModSearch" class="cf-input adm-inline-search" placeholder="Filter by title or reporter..." />
+            </div>
+          </div>
+          <div id="admModerationList" class="adm-list"></div>
+        </section>
+
+        <section class="adm-panel" id="admTabClaims" style="display:none;">
+          <div class="adm-panel-head">
+            <h2><i class="fa-solid fa-scale-balanced"></i> Claims Review</h2>
+            <select id="admClaimFilter" class="cf-input adm-inline-select">
+              <option value="all">All Statuses</option>
+              <option value="pending">Pending</option>
+              <option value="conversation">In Conversation</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </div>
+          <div id="admClaimsList" class="adm-list"></div>
+        </section>
+
+        <section class="adm-panel" id="admTabIdRequests" style="display:none;">
+          <div class="adm-panel-head">
+            <h2><i class="fa-solid fa-file-shield"></i> Student Identity Change Requests</h2>
+            <select id="admIdReqFilter" class="cf-input adm-inline-select">
+              <option value="pending">Pending Only</option>
+              <option value="all">All Applications</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+          <div id="admIdRequestsList" class="adm-list"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/shared/auth.js"></script>
+  <script src="/js/shared/api.js"></script>
+  <script src="/js/shared/toast.js"></script>
+  <script src="/js/shared/notifications.js"></script>
+  <script src="/js/shared/shell.js"></script>
+  <script src="/js/pages/admin.js"></script>
+</body>
+</html>
