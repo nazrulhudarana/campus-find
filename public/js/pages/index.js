@@ -19,13 +19,16 @@ window.CampusFindDashboard = (() => {
   const initialParams = new URLSearchParams(window.location.search);
   const initialParamView = initialParams.get('view');
   const initialSearchQuery = initialParams.get('q') || '';
-  let activeViewMode = ['feed', 'profile', 'notifications', 'search'].includes(initialParamView)
+  let activeViewMode = ['feed', 'profile', 'notifications', 'search', 'reports'].includes(
+    initialParamView
+  )
     ? initialParamView
     : 'home';
   let isFeedMode = activeViewMode === 'feed';
   let isProfileMode = activeViewMode === 'profile';
   let isNotificationsMode = activeViewMode === 'notifications';
   let isSearchMode = activeViewMode === 'search';
+  let isReportsMode = activeViewMode === 'reports';
   let dashCampusMap = null;
   let dashMarkersLayer = null;
 
@@ -33,7 +36,8 @@ window.CampusFindDashboard = (() => {
     'cfCampusNewsfeedSection',
     'cfProfileMount',
     'cfNotificationsMount',
-    'cfSearchMount'
+    'cfSearchMount',
+    'cfMyReportsMount'
   ]);
 
   const shortDept = (dept = '') => {
@@ -244,6 +248,7 @@ window.CampusFindDashboard = (() => {
       const u = window.CampusFindAuth?.getSavedUser();
       await loadRealData(u);
       if (isSearchMode) window.CampusFindSearch?.runSearch();
+      if (isReportsMode) window.CampusFindMyReports?.loadMyReports();
     });
 
     document.getElementById('cfDetailDeleteBtn')?.addEventListener('click', async () => {
@@ -257,6 +262,7 @@ window.CampusFindDashboard = (() => {
       const u = window.CampusFindAuth?.getSavedUser();
       await loadRealData(u);
       if (isSearchMode) window.CampusFindSearch?.runSearch();
+      if (isReportsMode) window.CampusFindMyReports?.loadMyReports();
     });
 
     document.getElementById('cfDetailActionBtn')?.addEventListener('click', () => {
@@ -463,8 +469,22 @@ window.CampusFindDashboard = (() => {
     return mount;
   };
 
+  const ensureMyReportsMount = () => {
+    let mount = document.getElementById('cfMyReportsMount');
+    if (mount) return mount;
+
+    const mainContent = document.querySelector('#dashboardView .main-content');
+    if (!mainContent) return null;
+
+    mount = document.createElement('section');
+    mount.id = 'cfMyReportsMount';
+    mount.style.display = 'none';
+    mainContent.appendChild(mount);
+    return mount;
+  };
+
   const setActiveNavHighlight = (mode) => {
-    const trackedTabs = new Set(['home', 'feed', 'search', 'profile', 'notifications']);
+    const trackedTabs = new Set(['home', 'feed', 'search', 'reports', 'profile', 'notifications']);
     document.querySelectorAll('.pc-nav-btn, .drawer-link, .nav-item').forEach((btn) => {
       const t = btn.dataset.tab;
       if (trackedTabs.has(t)) {
@@ -476,7 +496,9 @@ window.CampusFindDashboard = (() => {
   };
 
   const switchViewMode = (mode, opts = {}) => {
-    const resolvedMode = ['home', 'feed', 'profile', 'notifications', 'search'].includes(mode)
+    const resolvedMode = ['home', 'feed', 'profile', 'notifications', 'search', 'reports'].includes(
+      mode
+    )
       ? mode
       : 'home';
 
@@ -485,13 +507,15 @@ window.CampusFindDashboard = (() => {
     isProfileMode = resolvedMode === 'profile';
     isNotificationsMode = resolvedMode === 'notifications';
     isSearchMode = resolvedMode === 'search';
+    isReportsMode = resolvedMode === 'reports';
 
     const mainContent = document.querySelector('#dashboardView .main-content');
     const feedSec = ensureNewsfeedSection();
     const profSec = ensureProfileMount();
     const notifSec = ensureNotificationsMount();
     const searchSec = ensureSearchMount();
-    if (!mainContent || !feedSec || !profSec || !notifSec || !searchSec) return;
+    const reportsSec = ensureMyReportsMount();
+    if (!mainContent || !feedSec || !profSec || !notifSec || !searchSec || !reportsSec) return;
 
     Array.from(mainContent.children).forEach((child) => {
       if (DYNAMIC_VIEW_IDS.has(child.id)) return;
@@ -502,6 +526,7 @@ window.CampusFindDashboard = (() => {
     profSec.style.display = isProfileMode ? 'block' : 'none';
     notifSec.style.display = isNotificationsMode ? 'block' : 'none';
     searchSec.style.display = isSearchMode ? 'block' : 'none';
+    reportsSec.style.display = isReportsMode ? 'block' : 'none';
 
     setActiveNavHighlight(resolvedMode);
 
@@ -518,6 +543,10 @@ window.CampusFindDashboard = (() => {
         query: opts.query,
         seedItems: cachedItems,
         focusInput: Boolean(opts.focusInput)
+      });
+    } else if (isReportsMode) {
+      window.CampusFindMyReports?.renderMyReportsView('cfMyReportsMount', {
+        seedItems: cachedItems
       });
     } else {
       ensureDashboardMapView();
@@ -855,6 +884,7 @@ window.CampusFindDashboard = (() => {
     ensureProfileMount();
     ensureNotificationsMount();
     ensureSearchMount();
+    ensureMyReportsMount();
 
     try {
       const statsData = await api.get('/api/admin/stats');
@@ -886,6 +916,10 @@ window.CampusFindDashboard = (() => {
         window.CampusFindNotifications?.renderNotificationsView('cfNotificationsMount');
       } else if (isSearchMode) {
         window.CampusFindSearch?.renderSearchView('cfSearchMount', {
+          seedItems: cachedItems
+        });
+      } else if (isReportsMode) {
+        window.CampusFindMyReports?.renderMyReportsView('cfMyReportsMount', {
           seedItems: cachedItems
         });
       } else {
@@ -1085,8 +1119,13 @@ window.CampusFindDashboard = (() => {
         e.preventDefault();
         document.getElementById('mobileDrawer')?.classList.remove('open');
         document.getElementById('drawerBackdrop')?.classList.remove('open');
-        switchViewMode('feed');
+        switchViewMode('reports');
       });
+    });
+
+    document.getElementById('recentViewAllLink')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      switchViewMode('feed');
     });
 
     document.querySelectorAll('[data-tab="hero"]').forEach((btn) => {

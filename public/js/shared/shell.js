@@ -27,7 +27,7 @@ window.CampusFindShell = (() => {
     { key: 'report-lost', label: 'Report Lost', icon: 'fa-circle-exclamation', href: '/report-lost.html' },
     { key: 'report-found', label: 'Report Found', icon: 'fa-circle-check', href: '/report-found.html' },
     { key: 'map', label: 'Campus Map', icon: 'fa-location-dot', href: '/map.html' },
-    { key: 'reports', label: 'My Reports', icon: 'fa-file-lines', href: '/?view=feed' },
+    { key: 'reports', label: 'My Reports', icon: 'fa-file-lines', href: '/?view=reports' },
     { key: 'claims', label: 'My Claims', icon: 'fa-hand-holding', href: '/claims.html' },
     { key: 'notifications', label: 'Notifications', icon: 'fa-bell', href: '/?view=notifications', hasBadge: true },
     { key: 'profile', label: 'Profile', icon: 'fa-user', href: '/?view=profile' }

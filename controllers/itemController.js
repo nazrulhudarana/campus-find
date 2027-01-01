@@ -131,8 +131,12 @@ const createItem = async (req, res) => {
 
 const getItems = async (req, res) => {
   try {
-    const { type, category, q, status, location, campusOnly, sort = 'latest' } = req.query;
+    const { type, category, q, status, location, campusOnly, reporter, sort = 'latest' } = req.query;
     const andFilters = [{ isModerated: { $ne: true } }];
+
+    if (reporter && /^[0-9a-fA-F]{24}$/.test(String(reporter).trim())) {
+      andFilters.push({ reporter: String(reporter).trim() });
+    }
 
     if (type && ['lost', 'found'].includes(type)) {
       andFilters.push({ type });

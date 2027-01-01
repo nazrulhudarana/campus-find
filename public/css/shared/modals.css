@@ -3308,3 +3308,166 @@ input[type="file"].cf-input::file-selector-button:hover {
     flex: 1;
   }
 }
+
+/* Dedicated My Reports View */
+.cf-myreports-shell {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 8px 24px rgba(8, 43, 89, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cf-myreports-hero {
+  background: linear-gradient(125deg, #082B59 0%, #1261D6 72%, #1d4ed8 100%);
+  color: #ffffff;
+  border-radius: 15px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cf-myreports-hero-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cf-myreports-hero-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.cf-myreports-hero h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.cf-myreports-hero h2 span {
+  color: #F5A900;
+}
+
+.cf-myreports-hero p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.cf-myreports-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cf-myreports-summary span {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.cf-myreports-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-myreports-hero-actions .cf-btn-secondary {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.cf-myreports-hero-actions .cf-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.cf-myreports-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cf-myreports-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-myreport-card {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cf-myreport-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 8px 20px rgba(18, 97, 214, 0.08);
+}
+
+.cf-myreport-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 138px;
+}
+
+.cf-myreport-del-btn {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cf-myreport-del-btn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .cf-myreports-shell {
+    padding: 12px;
+  }
+
+  .cf-myreport-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .cf-myreport-actions > * {
+    flex: 1 1 110px;
+  }
+}
